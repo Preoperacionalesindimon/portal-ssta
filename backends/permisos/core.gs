@@ -439,6 +439,25 @@ function doPost(e) {
     const rowIndex = buscarFilaPorCodigo_(sheet, code);
     const fila = rowIndex === -1 ? null : leerFila_(sheet, rowIndex);
 
+    // "anularProgramado": permite anular un permiso que fue pre-diligenciado
+    // (PROGRAMADO) antes de ejecutarse, por ejemplo si la actividad se canceló.
+    // Nunca se puede anular un permiso ya ABIERTO o CERRADO.
+    if (body.action === 'anularProgramado') {
+      if (rowIndex === -1) {
+        registrarEvento_(code, 'ANULAR_PROGRAMADO', 'RECHAZADO', 'Permiso no encontrado', body.opId, '', '', '');
+        return jsonOut_({ ok: false, error: 'Permiso no encontrado' });
+      }
+      if (fila[1] !== 'PROGRAMADO') {
+        registrarEvento_(code, 'ANULAR_PROGRAMADO', 'RECHAZADO', 'Solo se pueden anular permisos en estado PROGRAMADO (actual: ' + fila[1] + ')', body.opId, '', '', '');
+        return jsonOut_({ ok: false, error: 'Solo se pueden anular permisos en estado PROGRAMADO.' });
+      }
+      const ahoraAnul = new Date();
+      registrarEvento_(code, 'ANULAR_PROGRAMADO', 'APLICADO', body.motivo || 'Anulado antes de habilitarse', body.opId, '', '', '');
+      sheet.getRange(rowIndex, 2, 1, 1).setValue('ANULADO');
+      sheet.getRange(rowIndex, 4, 1, 1).setValue(ahoraAnul);
+      return jsonOut_({ ok: true, permitCode: code });
+    }
+
     // "addWorkers": agrega ejecutantes a un permiso ya abierto SIN reescribir
     // el registro completo — antes, "Agregar personal" reenviaba TODO el
     // permiso (collectOpenData() completo), lo que permitía que dos personas
@@ -506,18 +525,28 @@ function doPost(e) {
     const json = JSON.stringify(cuerpoSinFirmas);
     const ahora = new Date();
     const esCierre = body.status === 'CERRADO';
+    const esProgramado = body.status === 'PROGRAMADO';
 
     if (rowIndex === -1) {
-      // Fila nueva: openedAt se fija aquí, una sola vez.
+      // Fila nueva: si entra como PROGRAMADO, openedAt queda vacío hasta que se
+      // habilite (abra) realmente en campo con las verificaciones y firmas.
+      const estadoInicial = esCierre ? 'CERRADO' : (esProgramado ? 'PROGRAMADO' : 'ABIERTO');
+      const accionInicial = esCierre ? 'CERRAR' : (esProgramado ? 'PROGRAMAR' : 'ABRIR');
+      const detalleInicial = esProgramado ? 'Permiso programado (pendiente de verificación y firmas)' : 'Primer registro del permiso';
       guardarFirmas_(code, mapaFirmas);
-      registrarEvento_(code, esCierre ? 'CERRAR' : 'ABRIR', 'APLICADO', 'Primer registro del permiso',
+      registrarEvento_(code, accionInicial, 'APLICADO', detalleInicial,
                        body.opId, body.responsable || '', body.sitio || '', json);
-      sheet.appendRow([code, body.status || 'ABIERTO', json, ahora, ahora, body.responsable || '', body.sitio || '', body.hastaFecha || '', body.hastaHora || '']);
+      sheet.appendRow([code, estadoInicial, json, ahora, esProgramado ? '' : ahora, body.responsable || '', body.sitio || '', body.hastaFecha || '', body.hastaHora || '']);
       return jsonOut_({ ok: true, permitCode: code });
     }
 
     const existingStatus = fila[1];
     const existingJson = fila[2];
+
+    if (existingStatus === 'ANULADO') {
+      registrarEvento_(code, 'ACTUALIZAR', 'RECHAZADO', 'Intento de modificar un permiso programado ANULADO', body.opId, body.responsable || '', body.sitio || '', '');
+      return jsonOut_({ ok: false, error: 'Este permiso programado fue anulado, no se puede modificar.' });
+    }
 
     // El cliente manda firstSave:true únicamente en el primer guardado de un
     // permiso recién creado. Si en ese momento YA existe una fila con este
@@ -569,6 +598,17 @@ function doPost(e) {
       return jsonOut_({ ok: false, error: 'Este permiso ya fue cerrado, no se puede modificar.' });
     }
 
+    // No se permite devolver un permiso ya ABIERTO a estado PROGRAMADO.
+    if (existingStatus === 'ABIERTO' && esProgramado) {
+      registrarEvento_(code, 'ACTUALIZAR_PROGRAMADO', 'RECHAZADO', 'No se puede devolver un permiso ABIERTO a PROGRAMADO', body.opId, body.responsable || '', body.sitio || '', '');
+      return jsonOut_({ ok: false, error: 'Este permiso ya está abierto, no se puede volver a programar.' });
+    }
+    // Un permiso PROGRAMADO no se puede cerrar directamente sin haberse habilitado.
+    if (existingStatus === 'PROGRAMADO' && esCierre) {
+      registrarEvento_(code, 'CERRAR', 'RECHAZADO', 'Intento de cerrar un permiso PROGRAMADO sin habilitarlo primero', body.opId, body.responsable || '', body.sitio || '', '');
+      return jsonOut_({ ok: false, error: 'Un permiso programado debe habilitarse antes de cerrarse (o anularse si no se realizó).' });
+    }
+
     // Se arrastran las operaciones ya aplicadas para que el opId del cierre
     // quede registrado y un reintento posterior se reconozca como duplicado.
     let opsPrevias = [];
@@ -578,14 +618,26 @@ function doPost(e) {
     cuerpoSinFirmas._appliedOps = opsPrevias;
     const jsonFinal = JSON.stringify(cuerpoSinFirmas);
 
+    const esHabilitacion = existingStatus === 'PROGRAMADO' && !esProgramado && !esCierre;
+    const accionEvento = esCierre ? 'CERRAR'
+      : (esHabilitacion ? 'HABILITAR'
+        : (existingStatus === 'PROGRAMADO' ? 'ACTUALIZAR_PROGRAMADO' : 'ACTUALIZAR'));
+    const detalleEvento = esHabilitacion ? 'Habilitado desde permiso programado' : '';
+    const nuevoEstado = esCierre ? 'CERRADO' : (esProgramado ? 'PROGRAMADO' : 'ABIERTO');
+
     guardarFirmas_(code, mapaFirmas);
-    registrarEvento_(code, esCierre ? 'CERRAR' : 'ACTUALIZAR', 'APLICADO', '',
+    registrarEvento_(code, accionEvento, 'APLICADO', detalleEvento,
                      body.opId, body.responsable || '', body.sitio || '', jsonFinal);
 
-    // Solo se actualizan columnas B, C, D (status, dataJson, updatedAt).
-    // La columna E (openedAt) nunca se vuelve a tocar tras la primera vez.
-    sheet.getRange(rowIndex, 2, 1, 3).setValues([[body.status || 'ABIERTO', jsonFinal, ahora]]);
-    // Columnas F/G (responsable, sitio) — solo lectura rápida para el dashboard;
+    // Si es habilitación (PROGRAMADO -> ABIERTO), se fija por primera vez
+    // openedAt (columna E) con la fecha/hora real en que se verificó y firmó.
+    // En cualquier otra actualización, la columna E nunca se vuelve a tocar.
+    if (esHabilitacion) {
+      sheet.getRange(rowIndex, 2, 1, 4).setValues([[nuevoEstado, jsonFinal, ahora, ahora]]);
+    } else {
+      sheet.getRange(rowIndex, 2, 1, 3).setValues([[nuevoEstado, jsonFinal, ahora]]);
+    }
+    // Columnas F/G/H/I (responsable, sitio, hastaFecha, hastaHora) — solo lectura rápida para el dashboard;
     // se recalculan en cada guardado por si cambian con "Agregar personal" u otros ajustes.
     sheet.getRange(rowIndex, 6, 1, 4).setValues([[body.responsable || '', body.sitio || '', body.hastaFecha || '', body.hastaHora || '']]);
     return jsonOut_({ ok: true, permitCode: code });
@@ -657,22 +709,35 @@ function doGet(e) {
       // del JSON solo en ese caso y solo para permisos ABIERTOS, que son los
       // únicos donde importa saber si ya venció.
       let hastaFecha = colDG[i][4] || '', hastaHora = colDG[i][5] || '';
-      if (!hastaFecha && colAB[i][1] === 'ABIERTO') {
+      let desdeFecha = '', desdeHora = '', descripcion = '', semana = '';
+      if ((!hastaFecha && colAB[i][1] === 'ABIERTO') || colAB[i][1] === 'PROGRAMADO') {
         try {
           const parsed = JSON.parse(sheet.getRange(i + 2, 3).getValue());
-          hastaFecha = parsed.hastaFecha || '';
-          hastaHora = parsed.hastaHora || '';
+          if (!hastaFecha) {
+            hastaFecha = parsed.hastaFecha || '';
+            hastaHora = parsed.hastaHora || '';
+          }
+          if (colAB[i][1] === 'PROGRAMADO') {
+            desdeFecha = parsed.desdeFecha || '';
+            desdeHora = parsed.desdeHora || '';
+            descripcion = String(parsed.descripcion || '').slice(0, 160);
+            semana = parsed.semana || '';
+          }
         } catch (err) { /* fila sin JSON válido */ }
       }
       rows.push({
         permitCode: colAB[i][0],
         status: colAB[i][1],
         updatedAt: colDG[i][0],
-        openedAt: colDG[i][1] || colDG[i][0], // filas antiguas sin columna E: se usa updatedAt
+        openedAt: colAB[i][1] === 'PROGRAMADO' ? '' : (colDG[i][1] || colDG[i][0]),
         responsable: responsable,
         sitio: sitio,
+        desdeFecha: fechaISO_(desdeFecha),
+        desdeHora: horaHM_(desdeHora),
         hastaFecha: fechaISO_(hastaFecha),
-        hastaHora: horaHM_(hastaHora)
+        hastaHora: horaHM_(hastaHora),
+        descripcion: descripcion,
+        semana: semana
       });
     }
     return jsonOut_({ ok: true, rows });
@@ -725,6 +790,18 @@ function reconstruirDesdeEventos_() {
         actual.ejecutantes = (actual.ejecutantes || []).concat(JSON.parse(dataJson || '[]'));
         est.dataJson = JSON.stringify(actual);
       } catch (err) { /* evento ilegible; se conserva el estado anterior */ }
+    } else if (accion === 'PROGRAMAR') {
+      if (dataJson) est.dataJson = dataJson;
+      est.status = 'PROGRAMADO';
+      est.openedAt = '';
+    } else if (accion === 'ACTUALIZAR_PROGRAMADO') {
+      if (dataJson) est.dataJson = dataJson;
+    } else if (accion === 'ANULAR_PROGRAMADO') {
+      est.status = 'ANULADO';
+    } else if (accion === 'HABILITAR') {
+      if (dataJson) est.dataJson = dataJson;
+      est.status = 'ABIERTO';
+      est.openedAt = ts;
     } else if (accion === 'ABRIR' || accion === 'ACTUALIZAR' || accion === 'CERRAR' || accion === 'MIGRACION') {
       if (dataJson) est.dataJson = dataJson;
       if (accion === 'CERRAR') est.status = 'CERRADO';

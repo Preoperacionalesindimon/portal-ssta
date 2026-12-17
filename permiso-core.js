@@ -36,6 +36,7 @@ const PermisoCore = (function () {
   let personalMotivo = '';
   let closedPermitsCache = [];
   let addPeopleData = null;
+  let esPermisoProgramado = false; // true cuando se abrió un permiso en estado PROGRAMADO para editar o habilitar
   let baseExecCount = 0; // cuántos ejecutantes ya existían ANTES de esta sesión de "agregar personal"
   let opIdAddWorkers = null; // clave de idempotencia del guardado de personal en curso
   let opIdApertura = null; // clave de idempotencia del primer guardado del permiso (ver startNewPermit)
@@ -745,6 +746,18 @@ const PermisoCore = (function () {
       return listaConError_(err && err.message);
     }
   }
+  async function fetchScheduledList() {
+    const url = getWebAppUrl();
+    if (!url) return [];
+    try {
+      const res = await fetchWithRetry(url + '?' + listQuery() + '&token=' + encodeURIComponent(PORTAL_CONFIG.API_TOKEN));
+      const data = await res.json();
+      if (!data || data.ok === false || !Array.isArray(data.rows)) return listaConError_((data && data.error) || 'el servidor no devolvió la lista');
+      return data.rows.filter((r) => r.status === 'PROGRAMADO');
+    } catch (err) {
+      return listaConError_(err && err.message);
+    }
+  }
 
   /* ================= PERSONAL COMPARTIDO (autocompletar) ================= */
   /**
@@ -981,6 +994,36 @@ const PermisoCore = (function () {
       missingLabels.forEach((label) => missing.push({ msg: label, el: $('openPhase') }));
     }
     if (cfg.extraValidateOpen) cfg.extraValidateOpen(missing);
+    return missing;
+  }
+  /* Validación liviana para guardar un permiso como PROGRAMADO (adelantado):
+     solo exige lo que describe y ubica el trabajo (descripción, sitio y rango
+     de fechas coherente). Las verificaciones de campo y las firmas se completan
+     el día que se habilita el permiso. */
+  function validateProgramadoData() {
+    const missing = [];
+    const descEl = $('descripcion') || $('descripcionAlt');
+    if (descEl && !descEl.value.trim()) missing.push({ msg: 'Descripción del trabajo', el: descEl });
+    const sitioEl = $('sitio') || $('areaAlt');
+    if (sitioEl && !sitioEl.value.trim()) missing.push({ msg: 'Sitio o área de trabajo', el: sitioEl });
+    if (cfg.dateRange) {
+      const dr = cfg.dateRange;
+      const desdeFecha = dr.desdeFecha ? $(dr.desdeFecha) : null;
+      const hastaFecha = dr.hastaFecha ? $(dr.hastaFecha) : null;
+      const desdeHora = dr.desdeHora ? $(dr.desdeHora) : null;
+      const hastaHora = dr.hastaHora ? $(dr.hastaHora) : null;
+      if (desdeFecha && !desdeFecha.value) missing.push({ msg: `Fecha "Desde" (${dr.sectionLabel})`, el: desdeFecha });
+      if (hastaFecha && !hastaFecha.value) missing.push({ msg: `Fecha "Hasta" (${dr.sectionLabel})`, el: hastaFecha });
+      if (desdeFecha && hastaFecha && desdeFecha.value && hastaFecha.value) {
+        if (desdeHora && hastaHora && desdeHora.value && hastaHora.value) {
+          const inicio = new Date(desdeFecha.value + 'T' + desdeHora.value);
+          const fin = new Date(hastaFecha.value + 'T' + hastaHora.value);
+          if (fin <= inicio) missing.push({ msg: `La fecha/hora "Hasta" debe ser posterior a "Desde" (${dr.sectionLabel})`, el: hastaFecha });
+        } else if (new Date(hastaFecha.value) < new Date(desdeFecha.value)) {
+          missing.push({ msg: `La fecha "Hasta" debe ser posterior o igual a "Desde" (${dr.sectionLabel})`, el: hastaFecha });
+        }
+      }
+    }
     return missing;
   }
   function validateCloseData() {
@@ -1317,6 +1360,7 @@ const PermisoCore = (function () {
   }
   function startNewPermit(opts) {
     MODE = 'open';
+    esPermisoProgramado = false;
     borradorTerminado = false;
     baselineClose = null;
     permitCode = genCode();
@@ -1333,8 +1377,11 @@ const PermisoCore = (function () {
     $('statusBanner').className = 'status-banner open';
     $('statusBannerText').textContent = 'Apertura de permiso en curso';
     $('permitCodeDisplay').textContent = permitCode;
-    $('footerStatus').textContent = 'Diligencia toda la información y firma. Anota el código para el cierre.';
+    $('footerStatus').textContent = 'Diligencia toda la información y firma, o guárdalo como programado para habilitarlo después.';
     $('mainActionBtn').textContent = 'Guardar apertura en la hoja';
+    $('mainActionBtn').disabled = false;
+    $('mainActionBtn').style.display = '';
+    actualizarBotonesProgramado_();
     $('closeLockedMsg').classList.remove('hidden');
     $('closeFields').classList.add('hidden');
     atsRelacionado = null; codigoAvisadoAlAts = null; copiadoDe = null;
@@ -1352,7 +1399,40 @@ const PermisoCore = (function () {
     if (!code) return;
     const data = await fetchFromSheet(code);
     if (!data) return;
+    if (data.status === 'ANULADO') {
+      alert('Este permiso programado (' + code + ') fue anulado antes de habilitarse.');
+      return;
+    }
+    if (data.status === 'PROGRAMADO') {
+      MODE = 'open';
+      esPermisoProgramado = true;
+      locked = false;
+      firstSaveDone = true;
+      borradorTerminado = false;
+      baselineClose = null;
+      opIdApertura = null;
+      goToApp();
+      initRender();
+      loadOpenDataIntoForm(data);
+      mostrarQrDelPermiso();
+      $('statusBanner').className = 'status-banner programado';
+      $('statusBannerText').textContent = '📅 Permiso programado — verifica en campo, recoge las firmas y habilítalo para iniciar';
+      $('permitCodeDisplay').textContent = permitCode;
+      $('closeLockedMsg').classList.remove('hidden');
+      $('closeLockedMsg').textContent = 'Este permiso está programado. Primero habilítalo (ábrelo) el día de la actividad; la sección de cierre se habilita después.';
+      $('closeFields').classList.add('hidden');
+      $('footerStatus').textContent = 'Permiso adelantado. Completa las verificaciones en campo y firmas, y toca "Habilitar y abrir permiso".';
+      $('mainActionBtn').textContent = '✓ Habilitar y abrir permiso';
+      $('mainActionBtn').disabled = false;
+      $('mainActionBtn').style.display = '';
+      actualizarBotonesProgramado_();
+      $('draftBanner').classList.remove('show');
+      baselineOpen = huellaOpen_();
+      actualizarPendientes();
+      return;
+    }
     MODE = 'close';
+    esPermisoProgramado = false;
     borradorTerminado = false;
     baselineOpen = null;
     baselineClose = null;
@@ -1361,6 +1441,7 @@ const PermisoCore = (function () {
     loadOpenDataIntoForm(data);
     mostrarQrDelPermiso();
     lockOpenSections();
+    actualizarBotonesProgramado_();
     $('statusBanner').className = data.status === 'CERRADO' ? 'status-banner closed' : 'status-banner open';
     $('statusBannerText').textContent = data.status === 'CERRADO' ? 'Permiso ya cerrado (modo consulta)' : 'Permiso abierto — completa el cierre';
     $('permitCodeDisplay').textContent = permitCode;
@@ -1589,6 +1670,8 @@ const PermisoCore = (function () {
 
     $('cardNew').addEventListener('click', startNewPermit);
     ponerOpcionRepetir_();
+    ponerOpcionProgramados_();
+    ponerBotonesProgramadoEnPie_();
     if (typeof Jornada !== 'undefined') Jornada.barra();
     $('loadCodeBtn').addEventListener('click', () => {
       const code = $('codeInput').value.trim();
@@ -1760,6 +1843,7 @@ const PermisoCore = (function () {
         }
         if (res.ok) {
           firstSaveDone = true;
+          esPermisoProgramado = false;
           avisarAlAts_(); // por si el código cambió (colisión) antes de guardarse
           if (typeof Jornada !== 'undefined') Jornada.marcarPermiso(tipoDeEstaPagina_(), permitCode, atsRelacionado);
           $('statusBanner').className = 'status-banner open';
@@ -1770,6 +1854,7 @@ const PermisoCore = (function () {
           const verif = await verificarGuardado_(permitCode, data);
           if (mostrarVerificacion_(verif, 'apertura')) {
             lockOpenSections();
+            actualizarBotonesProgramado_();
             mostrarQrDelPermiso();
             DraftStore.clear(draftKeyOpen());
             DraftStore.clear(draftKeyOpenOpId());
@@ -1961,6 +2046,170 @@ const PermisoCore = (function () {
     if (saveOpenDraftDebounced) saveOpenDraftDebounced();
     if (typeof actualizarPendientes === 'function') try { actualizarPendientes(); } catch (e) {}
     alert('🔁 Se copió el permiso ' + code + ': descripción, sitio, equipos y ' + ejec + ' ejecutante(s).\n\nLas fechas quedaron en HOY. Las verificaciones (C / SÍ / NO), las mediciones y TODAS las firmas se hacen de nuevo: revisa en campo antes de firmar.');
+  }
+
+  /* ================= PERMISOS PROGRAMADOS (ADELANTAR PARA DESPUÉS) =================
+     Permite pre-diligenciar un permiso hoy (descripción, sitio, equipos, fechas
+     de la próxima semana, ejecutantes) y guardarlo en la hoja con estado
+     PROGRAMADO — sin exigir todavía las verificaciones de campo ni las firmas.
+     El día del trabajo se abre desde esta lista o desde el Tablero, se verifica
+     en campo, se firma y se toca "Habilitar y abrir permiso" (recién ahí pasa
+     a ABIERTO y fija su hora real de apertura en la bitácora). */
+  function ponerOpcionProgramados_() {
+    const ref = $('cardRepetir') || $('cardNew');
+    if (!ref || $('cardProgramados')) return;
+    const card = document.createElement('div');
+    card.className = 'choice-card';
+    card.id = 'cardProgramados';
+    card.innerHTML = '<div class="icon">📅</div><h3>Permisos programados</h3>' +
+      '<p>Permisos adelantados para ejecutar después. Ábrelos el día del trabajo para verificar en campo, firmar y habilitar.</p>';
+    ref.parentNode.insertBefore(card, ref.nextSibling);
+    card.addEventListener('click', elegirProgramado_);
+  }
+  async function elegirProgramado_() {
+    const fondo = document.createElement('div');
+    fondo.style.cssText = 'position:fixed;inset:0;background:rgba(15,25,35,.55);z-index:10001;display:flex;align-items:flex-end;justify-content:center;';
+    const caja = document.createElement('div');
+    caja.style.cssText = 'background:var(--ds-panel,var(--blanco));border-radius:16px 16px 0 0;width:100%;max-width:680px;max-height:84vh;overflow:auto;padding:16px 16px 22px;font-family:var(--font-family,sans-serif);color:var(--ds-texto,var(--ink));';
+    fondo.appendChild(caja); document.body.appendChild(fondo);
+    const cerrar = () => fondo.remove();
+    fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrar(); });
+    caja.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">' +
+        '<h3 style="margin:0;font-size:16px;">📅 Permisos programados</h3>' +
+        '<div style="display:flex;gap:8px;align-items:center;">' +
+          '<a href="programar-semana.html" style="font-size:12px;font-weight:700;color:var(--azul-700,#1d4ed8);text-decoration:none;padding:7px 10px;border:1px solid var(--ds-linea-fria,#cbd5e1);border-radius:8px;">📄 Importar PDF semanal</a>' +
+          '<button type="button" data-cerrar style="border:1px solid var(--ds-linea-fria,#cbd5e1);background:var(--ds-panel,var(--blanco));border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer;">Cerrar</button>' +
+        '</div>' +
+      '</div>' +
+      '<input type="search" id="progBuscar" placeholder="Buscar por código, actividad, sitio o responsable…" style="width:100%;box-sizing:border-box;border:1.5px solid var(--ds-linea-fria,#cbd5e1);border-radius:9px;padding:11px 12px;font-size:15px;margin:12px 0 10px;">' +
+      '<div id="progLista">' + (window.UX ? UX.esqueleto(3, 'Buscando permisos programados…') : 'Buscando permisos programados…') + '</div>';
+    caja.querySelector('[data-cerrar]').onclick = cerrar;
+    const rows = await fetchScheduledList();
+    if (rows.error) {
+      $('progLista').innerHTML = '<div style="background:var(--ds-error-suave,#fee2e2);border:1px solid var(--ds-error-borde,#fca5a5);color:var(--ds-error-texto,#991b1b);border-radius:10px;padding:11px;text-align:left;">No se pudieron traer los permisos programados: ' + esc(rows.error) + '.</div>';
+      return;
+    }
+    rows.sort((a, b) => String(a.desdeFecha || '9999').localeCompare(String(b.desdeFecha || '9999')));
+    const pinta = () => {
+      const q = ($('progBuscar').value || '').trim().toLowerCase();
+      const lista = rows.filter((r) => !q || [r.permitCode || r.code, r.descripcion, r.sitio, r.responsable, r.desdeFecha, r.semana].some((v) => String(v || '').toLowerCase().includes(q)));
+      if (!lista.length) {
+        $('progLista').innerHTML = '<div style="padding:18px;text-align:center;color:var(--ds-texto-2,#64748b);font-size:13px;">' +
+          (q ? 'Ningún permiso programado coincide con la búsqueda.' : 'No hay permisos programados todavía. Puedes adelantar uno desde «Abrir nuevo permiso» → «Guardar como programado», o importando el PDF semanal.') + '</div>';
+        return;
+      }
+      $('progLista').innerHTML = lista.map((r) => {
+        const code = r.permitCode || r.code;
+        const rango = [r.desdeFecha ? fechaHoja_(r.desdeFecha) + (r.desdeHora ? ' ' + r.desdeHora : '') : '', r.hastaFecha ? fechaHoja_(r.hastaFecha) + (r.hastaHora ? ' ' + r.hastaHora : '') : ''].filter(Boolean).join(' → ');
+        return '<button type="button" data-prog="' + esc(code) + '" style="display:block;width:100%;text-align:left;border:1.5px solid var(--ds-linea-fria,#cbd5e1);border-left:4px solid #2563eb;background:var(--ds-panel,var(--blanco));border-radius:11px;padding:11px 12px;margin-bottom:8px;cursor:pointer;font-family:inherit;color:inherit;">' +
+          '<b style="font-size:13.5px;">' + esc(code) + '</b><span style="float:right;font-size:10.5px;font-weight:700;border-radius:20px;padding:2px 9px;background:rgba(37,99,235,.12);color:#1d4ed8;">PROGRAMADO</span><br>' +
+          (r.descripcion ? '<span style="display:block;font-size:12.5px;margin-top:4px;font-weight:600;">' + esc(r.descripcion.slice(0, 120)) + '</span>' : '') +
+          '<span style="display:block;font-size:11.5px;color:var(--ds-texto-2,#64748b);margin-top:3px;">' + esc([rango, r.sitio, r.responsable].filter(Boolean).join(' · ')) + '</span></button>';
+      }).join('');
+      $('progLista').querySelectorAll('[data-prog]').forEach((b) => {
+        b.onclick = () => { cerrar(); openCloseModeWithCode(b.dataset.prog); };
+      });
+    };
+    $('progBuscar').addEventListener('input', pinta);
+    pinta();
+  }
+  function ponerBotonesProgramadoEnPie_() {
+    const mainBtn = $('mainActionBtn');
+    if (!mainBtn || $('saveProgramadoBtn')) return;
+    const btnProg = document.createElement('button');
+    btnProg.type = 'button';
+    btnProg.id = 'saveProgramadoBtn';
+    btnProg.className = 'btn-secondary';
+    btnProg.textContent = '📅 Guardar como programado';
+    btnProg.title = 'Guarda este permiso adelantado en la hoja, sin exigir todavía checklist ni firmas.';
+    btnProg.addEventListener('click', guardarComoProgramado_);
+    mainBtn.parentNode.insertBefore(btnProg, mainBtn);
+
+    const btnAnular = document.createElement('button');
+    btnAnular.type = 'button';
+    btnAnular.id = 'anularProgramadoBtn';
+    btnAnular.className = 'btn-secondary';
+    btnAnular.textContent = 'Anular programado';
+    btnAnular.style.display = 'none';
+    btnAnular.addEventListener('click', anularProgramado_);
+    mainBtn.parentNode.insertBefore(btnAnular, btnProg);
+  }
+  function actualizarBotonesProgramado_() {
+    const btnProg = $('saveProgramadoBtn');
+    const btnAnular = $('anularProgramadoBtn');
+    if (btnProg) {
+      const visible = MODE === 'open' && !locked;
+      btnProg.style.display = visible ? '' : 'none';
+      btnProg.textContent = esPermisoProgramado ? '📅 Guardar cambios (programado)' : '📅 Guardar como programado';
+    }
+    if (btnAnular) {
+      btnAnular.style.display = (MODE === 'open' && !locked && esPermisoProgramado) ? '' : 'none';
+    }
+  }
+  async function guardarComoProgramado_() {
+    const btn = $('saveProgramadoBtn');
+    hideValidationBanner();
+    const missing = validateProgramadoData();
+    if (missing.length > 0) {
+      showMissing(missing);
+      return;
+    }
+    btn.disabled = true;
+    const originalText = btn.textContent;
+    btn.textContent = 'Programando…';
+    const data = collectOpenData();
+    data.status = 'PROGRAMADO';
+    data.firstSave = !firstSaveDone;
+    if (!opIdApertura) {
+      opIdApertura = permitCode + '-PROG-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    }
+    data.opId = opIdApertura;
+    let res = await sendToSheet(data);
+    let intentosColision = 0;
+    while (res.error === 'CODE_COLLISION' && intentosColision < 3) {
+      intentosColision++;
+      permitCode = genCode();
+      $('permitCodeDisplay').textContent = permitCode;
+      data.permitCode = permitCode;
+      opIdApertura = permitCode + '-PROG-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      data.opId = opIdApertura;
+      res = await sendToSheet(data);
+    }
+    btn.disabled = false;
+    btn.textContent = originalText;
+    if (res.ok) {
+      firstSaveDone = true;
+      esPermisoProgramado = true;
+      opIdApertura = null;
+      $('statusBanner').className = 'status-banner programado';
+      $('statusBannerText').textContent = '📅 Permiso programado en la hoja ✓ — listo para verificar, firmar y habilitar el día del trabajo';
+      $('footerStatus').textContent = 'Programado con código: ' + permitCode + ' · Verificado ✓';
+      $('mainActionBtn').textContent = '✓ Habilitar y abrir permiso';
+      actualizarBotonesProgramado_();
+      mostrarQrDelPermiso();
+      DraftStore.clear(draftKeyOpen());
+      DraftStore.clear(draftKeyOpenOpId());
+      baselineOpen = huellaOpen_();
+      alert('📅 Permiso guardado como PROGRAMADO (' + permitCode + ').\n\nYa aparece en la pestaña "Programados" del Tablero. El día de la actividad solo debes abrirlo, verificar en campo, recoger las firmas y tocar "Habilitar y abrir permiso".');
+    } else {
+      $('footerStatus').textContent = res.error || 'No se pudo guardar el permiso programado. Verifica tu conexión e intenta de nuevo.';
+      alert('No se pudo guardar como programado: ' + (res.error || 'verifica tu conexión e intenta de nuevo.'));
+    }
+  }
+  async function anularProgramado_() {
+    if (!esPermisoProgramado || !permitCode) return;
+    if (!confirm('¿Anular este permiso programado (' + permitCode + ')?\n\nDejará de aparecer en la lista de programados. Queda registro en la bitácora.')) return;
+    const btn = $('anularProgramadoBtn');
+    btn.disabled = true;
+    const res = await sendToSheet({ action: 'anularProgramado', permitCode, opId: permitCode + '-ANUL-' + Date.now() });
+    btn.disabled = false;
+    if (res.ok) {
+      alert('Permiso programado ' + permitCode + ' anulado.');
+      location.href = 'dashboard.html';
+    } else {
+      alert('No se pudo anular: ' + (res.error || 'verifica tu conexión.'));
+    }
   }
 
   /* ================= PERMISO ABIERTO DESDE UN ATS =================
@@ -2441,6 +2690,10 @@ const PermisoCore = (function () {
      Aquí se consulta desde el propio permiso. Sirve en una auditoría y cuando
      alguien pregunta por qué un permiso quedó como quedó. */
   const ETIQUETA_ACCION = {
+    PROGRAMAR: 'Permiso programado (adelantado)',
+    ACTUALIZAR_PROGRAMADO: 'Ajuste a permiso programado',
+    HABILITAR: 'Habilitado y abierto en campo',
+    ANULAR_PROGRAMADO: 'Permiso programado anulado',
     ABRIR: 'Apertura del permiso',
     ACTUALIZAR: 'Modificación',
     CERRAR: 'Cierre del permiso',

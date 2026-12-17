@@ -411,6 +411,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
 .hdr .meta b{color:var(--arena-70);}
 .status-banner{margin-top:14px;padding:12px 18px;border-radius:8px;font-size:13px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:10px;}
 .status-banner.open{background:var(--arena-60);color:var(--ember-dark);border:1px solid var(--naranja-200);}
+.status-banner.programado{background:var(--pizarra-60,#eff6ff);color:var(--azul-700,#1d4ed8);border:1px solid var(--azul-200,#93c5fd);}
 .status-banner.closed{background:var(--verde-60);color:var(--ok);border:1px solid var(--verde-170);}
 .status-banner code{background:rgba(0,0,0,.06);padding:2px 8px;border-radius:4px;}
 .section{background:var(--paper-panel);border:1px solid var(--line);border-radius:var(--radius-lg, 14px);margin-top:18px;overflow:hidden;}

@@ -1311,6 +1311,32 @@ grupo('Autoguardado de permisos y ATS', () => {
   ok('ATS: empezar uno nuevo avisa también si solo había una tarea a medias', /ats\.participantes\.length \|\| editando\) && !confirm/.test(ats));
 });
 
+grupo('Permisos programados y programación semanal (DP-DC-011)', () => {
+  const coreGs = leer('backends/permisos/core.gs');
+  const coreJs = leer('permiso-core.js');
+  const dash = leer('dashboard.html');
+  const prog = leer('programar-semana.html');
+  const sw = leer('sw.js');
+  const idx = leer('index.html');
+
+  ok('el backend soporta estado PROGRAMADO sin fijar openedAt hasta habilitar',
+     /esProgramado = body\.status === 'PROGRAMADO'/.test(coreGs) &&
+     /esProgramado \? '' : ahora/.test(coreGs) &&
+     /esHabilitacion = existingStatus === 'PROGRAMADO'/.test(coreGs));
+  ok('el backend permite anular un permiso PROGRAMADO y lo registra en Eventos',
+     /body\.action === 'anularProgramado'/.test(coreGs) && /ANULAR_PROGRAMADO/.test(coreGs));
+  ok('permiso-core.js permite guardar como programado, listar y habilitar',
+     /function validateProgramadoData/.test(coreJs) &&
+     /function guardarComoProgramado_/.test(coreJs) &&
+     /data\.status === 'PROGRAMADO'/.test(coreJs));
+  ok('el tablero tiene la pestaña Programados y enlaza programar-semana.html',
+     /id="tabProgramados"/.test(dash) && /programar-semana\.html/.test(dash));
+  ok('programar-semana.html parsea DP-DC-011, está en caché y enlazado desde el inicio',
+     /function parsearNotificacionSemanal/.test(prog) &&
+     sw.includes("'./programar-semana.html'") &&
+     idx.includes('href="programar-semana.html"'));
+});
+
 
 
 console.log('║   PRUEBAS DEL PORTAL SSTA — antes de desplegar        ║');

@@ -17,7 +17,7 @@
      la versión más nueva del formulario cuando hay señal).
    ============================================================ */
 
-const CACHE_NAME = 'ssta-portal-v104';
+const CACHE_NAME = 'ssta-portal-v105';
 
 const PAGES = [
   './',
@@ -32,7 +32,8 @@ const PAGES = [
   './estado.html',
   './inspeccion-epp.html',
   './ats.html',
-  './dashboard.html'
+  './dashboard.html',
+  './programar-semana.html'
 ];
 const STATIC_ASSETS = [
   './config.js',

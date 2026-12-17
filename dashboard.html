@@ -48,6 +48,12 @@
   .tiempo.closed{color:var(--pizarra-600);background:rgba(90,100,110,.1);}
   /* Por vencer: ámbar, un aviso distinto del rojo de "ya venció". */
   .tiempo.pronto{color:var(--ambar-560);background:rgba(224,168,0,.18);}
+  .tiempo.prog{color:var(--azul-700,#1d4ed8);background:rgba(37,99,235,.12);}
+  html.oscuro .tiempo.prog{color:var(--azul-200,#93c5fd);background:rgba(37,99,235,.22);}
+  .item.v-prog{--estado:var(--azul-600,#2563eb);}
+  .header-links{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+  .header-links .btn-prog{background:rgba(242,194,0,.18);border:1px solid rgba(242,194,0,.45);color:var(--ambar-150);padding:6px 12px;border-radius:9px;font-size:12.5px;font-weight:700;text-decoration:none;}
+  .header-links .btn-prog:hover{background:rgba(242,194,0,.28);}
   .item.v-vencido{border-left-color:var(--warn,var(--rojo-550));background:linear-gradient(90deg, rgba(192,57,43,.07), transparent 45%);}
   .item.v-porvencer{border-left-color:var(--ambar-300);background:linear-gradient(90deg, rgba(224,168,0,.09), transparent 45%);}
   .item.v-vigente{border-left-color:var(--ok,var(--verde-570));}
@@ -142,11 +148,15 @@
 <div class="wrapper">
   <div class="header">
     <div class="marca-titulo"><span class="marca" role="img" aria-label="INDIMON"></span><h1>Tablero SSTA</h1></div>
-    <a href="index.html">← Volver al portal</a>
+    <div class="header-links">
+      <a class="btn-prog" href="programar-semana.html">📅 Programar semana</a>
+      <a href="index.html">← Volver al portal</a>
+    </div>
   </div>
 
   <div class="tabs">
     <div class="tab active" id="tabAbiertos" data-tab="abiertos">Abiertos <span class="count" id="countAbiertos"></span></div>
+    <div class="tab" id="tabProgramados" data-tab="programados">Programados <span class="count" id="countProgramados"></span></div>
     <div class="tab" id="tabCerrados" data-tab="cerrados">Histórico cerrados <span class="count" id="countCerrados"></span></div>
   </div>
 
@@ -285,6 +295,7 @@ function fechaDMY(v){
 }
 
 let abiertos = [];
+let programados = [];
 let cerrados = [];
 // Tipos de permiso cuyo backend NO respondió en la última consulta:
 // [{nombre, motivo}]. Mientras haya alguno, la lista está incompleta.
@@ -330,7 +341,7 @@ async function cargar(){
   // Script sin ninguna necesidad real.
   if (document.hidden || !navigator.onLine) return;
   const noteEl = document.getElementById('refreshNote');
-  const nAbiertos = [], nCerrados = [], nFallidos = [];
+  const nAbiertos = [], nProgramados = [], nCerrados = [], nFallidos = [];
   // Se consultan los 5 backends EN PARALELO (no uno detrás de otro): si alguno
   // está caído o lento, ya no retrasa a los demás — antes, con un backend caído,
   // la carga completa del dashboard podía tardar 10-15 segundos.
@@ -365,19 +376,24 @@ async function cargar(){
           code: row.code || row.permitCode || '—',
           responsable: row.responsable || '',
           area: row.sitio || row.area || '',
+          trabajo: row.descripcion || '',
+          semana: row.semana || '',
+          desdeFecha: row.desdeFecha || '',
+          desdeHora: row.desdeHora || '',
           hastaFecha: row.hastaFecha || '',
           hastaHora: row.hastaHora || '',
           fechaApertura: row.openedAt || row.updatedAt || null,
           fechaCierre: row.status === 'CERRADO' ? (row.closedAt || row.updatedAt || null) : null
         };
         if(row.status === 'ABIERTO') nAbiertos.push(item);
+        else if(row.status === 'PROGRAMADO') nProgramados.push(item);
         else if(row.status === 'CERRADO') nCerrados.push(item);
       });
   });
   const rAts = await pAts;
   rAts.abiertos.forEach(x=>nAbiertos.push(x)); rAts.cerrados.forEach(x=>nCerrados.push(x));
   if(rAts.fallo) nFallidos.push(rAts.fallo);
-  abiertos = nAbiertos; cerrados = nCerrados; fallidos = nFallidos;
+  abiertos = nAbiertos; programados = nProgramados; cerrados = nCerrados; fallidos = nFallidos;
   ultimaConsulta = new Date();
   // Orden por urgencia real: primero lo vencido, luego lo que está por vencer,
   // y al final lo que tiene margen. Los que no declaran vigencia se ordenan
@@ -389,9 +405,11 @@ async function cargar(){
     if(vb) return 1;
     return (horasDesde(b.fechaApertura)||0) - (horasDesde(a.fechaApertura)||0);
   });
+  programados.sort((a,b)=> String(a.desdeFecha||'9999').localeCompare(String(b.desdeFecha||'9999')));
   cerrados.sort((a,b)=> new Date(b.fechaCierre||0) - new Date(a.fechaCierre||0));
 
   document.getElementById('countAbiertos').textContent = abiertos.length ? '('+abiertos.length+')' : '';
+  document.getElementById('countProgramados').textContent = programados.length ? '('+programados.length+')' : '';
   document.getElementById('countCerrados').textContent = cerrados.length ? '('+cerrados.length+')' : '';
   noteEl.textContent = 'En vivo · actualizado ' + new Date().toLocaleTimeString('es-CO', {hour:'2-digit',minute:'2-digit'}) + ' — se refresca solo cada 2 minutos.';
   mostrarAvisoIncompleto();
@@ -486,7 +504,7 @@ function pintarResumen(){
   pon('rtAbiertos', abiertos.length); pon('rtVencidos', venc); pon('rtPronto', pronto);
   document.querySelectorAll('.rt').forEach(b => b.classList.toggle('sel', tabActual==='abiertos' && b.dataset.filtroVig === filtroVig && !!filtroVig));
   // Filtros por tipo, con cuántos hay de cada uno en la pestaña actual
-  const base = tabActual === 'abiertos' ? abiertos : cerrados;
+  const base = tabActual === 'abiertos' ? abiertos : (tabActual === 'programados' ? programados : cerrados);
   const cuenta = {}; base.forEach(it => { const k = it.icono; cuenta[k] = (cuenta[k]||0) + 1; });
   const cont = document.getElementById('filtrosTipo');
   cont.innerHTML = '<button type="button" class="filtro' + (filtroTipo ? '' : ' sel') + '" data-k="">Todos <span class="n">' + base.length + '</span></button>' +
@@ -501,7 +519,7 @@ function render(){
   if(!ultimaConsulta && tabActual !== 'epp'){ listEl.innerHTML = '<div class="esqueleto"></div><div class="esqueleto"></div><div class="esqueleto"></div>'; return; }
   const q = document.getElementById('searchInput').value.trim().toLowerCase();
   if(tabActual === 'epp'){ renderEpp(listEl, q); return; }
-  let items = tabActual === 'abiertos' ? abiertos : cerrados;
+  let items = tabActual === 'abiertos' ? abiertos : (tabActual === 'programados' ? programados : cerrados);
   if(filtroTipo) items = items.filter(it => it.icono === filtroTipo);
   if(filtroVig && tabActual === 'abiertos') items = items.filter(it => { const v = estadoVigencia(it); return v && v.nivel === filtroVig; });
   if(q){
@@ -522,6 +540,8 @@ function render(){
       // se puede afirmar que no haya permisos abiertos: se dice lo que se sabe.
       else if(fallidos.length) msg = '⚠️ No se puede confirmar que no haya permisos ni ATS abiertos: faltan datos de ' + fallidos.map(f=>esc(f.nombre)).join(', ') + '.';
       else msg = 'No hay permisos ni ATS abiertos en este momento ✓';
+    } else if(tabActual==='programados'){
+      msg = q ? 'Ningún permiso programado coincide con la búsqueda.' : 'No hay permisos programados todavía. Puedes adelantarlos desde «📅 Programar semana» o desde cualquier permiso.';
     } else {
       msg = fallidos.length ? '⚠️ Faltan datos de ' + fallidos.map(f=>esc(f.nombre)).join(', ') + '. La lista puede estar incompleta.' : 'No hay permisos cerrados que coincidan con la búsqueda.';
     }
@@ -554,6 +574,26 @@ function render(){
         </div>
         <div class="meta">${it.esAts && it.trabajo ? '<span class="trab">' + esc(it.trabajo.slice(0,110)) + '</span>' : ''}${it.responsable ? icoMeta('persona', esc(it.responsable)) : ''}${it.area ? icoMeta('lugar', esc(it.area)) : ''}${h!==null ? icoMeta('reloj', 'Abierto hace ' + formatHoras(h)) : ''}</div>
         ${pct!==null ? `<div class="vida" role="img" aria-label="Lleva ${pct}% de su vigencia"><i style="width:${pct}%"></i></div><div class="vida-txt"><span>Desde ${esc(fechaCorta(it.fechaApertura))}</span><span>Hasta ${esc(fechaCorta(fin))}</span></div>` : ''}
+      </a>`;
+    }).join('');
+  } else if(tabActual==='programados'){
+    const fmtDia = (iso) => {
+      if(!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+      const [a,m,d] = iso.split('-').map(Number);
+      const f = new Date(a, m-1, d);
+      return isNaN(f) ? iso : f.toLocaleDateString('es-CO',{weekday:'short',day:'numeric',month:'short'}).replace('.','');
+    };
+    listEl.innerHTML = items.map(it=>{
+      const T = TIPOS[it.icono] || TIPOS.alturas;
+      const inicioTxt = it.desdeFecha ? ('Inicia ' + fmtDia(it.desdeFecha) + (it.desdeHora ? ' · ' + it.desdeHora : '')) : 'Programado';
+      const finTxt = it.hastaFecha ? ('Hasta ' + fmtDia(it.hastaFecha) + (it.hastaHora ? ' · ' + it.hastaHora : '')) : '';
+      return `<a class="item v-prog" style="--c:${T.color}" href="${it.archivo + '?code=' + encodeURIComponent(it.code)}">
+        ${icoTipo(it.icono)}
+        <div class="row1">
+          <span class="t-id"><span class="code">${esc(it.code)}</span><span class="tipo">${esc(it.tipo)}</span></span>
+          <span class="tiempo prog">📅 ${esc(inicioTxt)}</span>
+        </div>
+        <div class="meta">${it.trabajo ? '<span class="trab">' + esc(it.trabajo.slice(0,120)) + '</span>' : ''}${it.responsable ? icoMeta('persona', esc(it.responsable)) : ''}${it.area ? icoMeta('lugar', esc(it.area)) : ''}${finTxt ? icoMeta('reloj', esc(finTxt)) : ''}</div>
       </a>`;
     }).join('');
   } else {

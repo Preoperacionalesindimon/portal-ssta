@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Programar permisos de la semana · Portal SSTA</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="portal-ui.css">
+<script src="portal-ui.js"></script>
+<link rel="stylesheet" href="ui-extra.css">
+<script src="ui-extra.js"></script>
+<style>
+  body{margin:0;font-family:var(--font-family,-apple-system,sans-serif);background:var(--bg,var(--gris-70));color:var(--ink,var(--gris-900));padding:1.5rem 1rem 4rem;}
+  .wrapper{max-width:960px;margin:0 auto;}
+  .header{background:var(--ink,var(--pizarra-900));border-radius:14px;padding:1.1rem 1.4rem;margin-bottom:1.1rem;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;box-shadow:var(--shadow-lift);}
+  .header h1{font-family:var(--font-display);font-size:17px;margin:0;color:var(--blanco);font-weight:700;}
+  .header a{font-size:12.5px;color:var(--ambar-150);text-decoration:none;font-weight:600;}
+  .header-links{display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
+
+  .card-panel{background:var(--pui-panel,var(--blanco));border:1px solid var(--pui-line,var(--arena-110));border-radius:16px;padding:18px 20px;margin-bottom:14px;box-shadow:0 2px 10px rgba(15,25,35,.04);}
+  .card-panel h2{margin:0 0 6px;font-family:var(--font-display);font-size:16px;display:flex;align-items:center;gap:8px;}
+  .card-panel p.sub{margin:0 0 14px;font-size:13px;color:var(--pui-muted,var(--pizarra-550));line-height:1.45;}
+
+  .dropzone{border:2px dashed var(--azul-300,#93c5fd);background:rgba(37,99,235,.04);border-radius:14px;padding:26px 18px;text-align:center;cursor:pointer;transition:.15s;}
+  .dropzone:hover,.dropzone.drag{border-color:var(--azul-600,#2563eb);background:rgba(37,99,235,.09);}
+  .dropzone .dz-ico{font-size:32px;margin-bottom:6px;}
+  .dropzone strong{display:block;font-size:15px;margin-bottom:4px;}
+  .dropzone span{font-size:12.5px;color:var(--pui-muted,var(--pizarra-550));}
+  .dropzone input[type=file]{display:none;}
+
+  .alt-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;}
+  .btn{min-height:42px;padding:0 16px;border-radius:10px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;border:1.5px solid transparent;display:inline-flex;align-items:center;gap:7px;text-decoration:none;}
+  .btn-prim{background:var(--azul-700,#1d4ed8);color:var(--blanco);}
+  .btn-prim:hover{background:var(--azul-800,#1e40af);}
+  .btn-prim:disabled{opacity:.55;cursor:not-allowed;}
+  .btn-sec{background:var(--pui-panel,var(--blanco));color:var(--pui-text,var(--pizarra-900));border-color:var(--pui-line,var(--arena-150));}
+  .btn-sec:hover{border-color:var(--azul-600,#2563eb);}
+  .btn-ok{background:var(--verde-600,#16a34a);color:var(--blanco);}
+
+  .grid-cfg{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;}
+  .campo label{display:block;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--pui-muted,var(--pizarra-550));margin-bottom:5px;}
+  .campo input,.campo select,.campo textarea{width:100%;box-sizing:border-box;border:1.5px solid var(--pui-line,var(--arena-150));border-radius:9px;padding:9px 11px;font:inherit;font-size:14px;background:var(--pui-panel,var(--blanco));color:var(--pui-text,var(--pizarra-900));}
+  .campo textarea{min-height:66px;resize:vertical;line-height:1.4;}
+
+  .dias-wrap{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
+  .dia-chip{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:999px;border:1.5px solid var(--pui-line,var(--arena-150));font-size:12.5px;font-weight:600;cursor:pointer;user-select:none;}
+  .dia-chip input{margin:0;}
+  .dia-chip.on{background:rgba(37,99,235,.12);border-color:var(--azul-600,#2563eb);color:var(--azul-700,#1d4ed8);}
+
+  .aviso-pdf{background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.28);color:var(--azul-700,#1d4ed8);border-radius:11px;padding:11px 14px;font-size:13px;line-height:1.45;margin-top:12px;}
+  .aviso-warn{background:rgba(224,168,0,.14);border:1px solid rgba(224,168,0,.45);color:var(--ambar-600,#92400e);border-radius:10px;padding:9px 12px;font-size:12.5px;margin-top:8px;}
+  html.oscuro .aviso-pdf{color:var(--azul-200,#93c5fd);}
+  html.oscuro .aviso-warn{color:var(--ambar-200,#fde68a);}
+
+  .perm-list{display:flex;flex-direction:column;gap:12px;}
+  .perm-card{border:1.5px solid var(--pui-line,var(--arena-150));border-left:5px solid var(--c,var(--azul-600));border-radius:14px;padding:14px 16px;background:var(--pui-panel,var(--blanco));transition:.15s;}
+  .perm-card.off{opacity:.52;}
+  .perm-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+  .perm-head-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .perm-chk{width:20px;height:20px;cursor:pointer;}
+  .perm-badge{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--c);}
+  html.oscuro .perm-badge{color:color-mix(in srgb,var(--c) 55%,white);}
+  .perm-act{font-weight:700;font-size:14.5px;}
+  .perm-state{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;}
+  .perm-state.ok{background:rgba(29,122,76,.14);color:var(--verde-600,#15803d);}
+  .perm-state.err{background:rgba(192,57,43,.14);color:var(--rojo-600,#dc2626);}
+  .perm-state.run{background:rgba(37,99,235,.14);color:var(--azul-700,#1d4ed8);}
+
+  .perm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:8px;}
+  .perm-grid .full{grid-column:1 / -1;}
+
+  .sticky-bar{position:sticky;bottom:12px;z-index:20;background:var(--pizarra-900,#0f172a);color:var(--blanco);border-radius:14px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;box-shadow:0 10px 28px rgba(15,25,35,.28);margin-top:16px;}
+  .sticky-bar .resumen-txt{font-size:13.5px;font-weight:600;}
+  .hidden{display:none !important;}
+</style>
+</head>
+<body>
+<div class="wrapper">
+  <div class="header">
+    <div class="marca-titulo"><span class="marca" role="img" aria-label="INDIMON"></span><h1>Programar permisos de la semana</h1></div>
+    <div class="header-links">
+      <a href="dashboard.html">📋 Ver Tablero</a>
+      <a href="index.html">← Volver al portal</a>
+    </div>
+  </div>
+
+  <!-- PASO 1: CARGAR PDF -->
+  <div class="card-panel">
+    <h2>1. Cargar Notificación Semanal (PDF DP-DC-011)</h2>
+    <p class="sub">Sube el PDF de <b>Notificación semanal de actividades a SSTA</b>. El portal detecta cada actividad, los trabajos de alto riesgo, equipos y fechas de la semana para pre-diligenciar los permisos en estado <b>PROGRAMADO</b> (sin exigir todavía verificaciones de campo ni firmas).</p>
+
+    <label class="dropzone" id="dropzone">
+      <input type="file" id="pdfFile" accept="application/pdf,.pdf">
+      <div class="dz-ico">📄</div>
+      <strong>Toca para seleccionar el PDF semanal (o arrástralo aquí)</strong>
+      <span>Formato DP-DC-011 · Se procesa en tu navegador sin subir el archivo a terceros</span>
+    </label>
+
+    <div class="alt-actions">
+      <button type="button" class="btn btn-sec" id="btnPegarTexto">📋 Pegar texto del PDF manualmente</button>
+      <button type="button" class="btn btn-sec" id="btnAgregarManual">+ Agregar permiso manual</button>
+    </div>
+
+    <div id="boxPegar" class="hidden" style="margin-top:12px;">
+      <div class="campo">
+        <label>Pega aquí el contenido del documento DP-DC-011</label>
+        <textarea id="txtManual" style="min-height:130px;" placeholder="Pega el texto copiado del PDF…"></textarea>
+      </div>
+      <div style="margin-top:8px;">
+        <button type="button" class="btn btn-prim" id="btnProcesarTexto">Analizar texto</button>
+      </div>
+    </div>
+
+    <div id="infoPdf" class="aviso-pdf hidden"></div>
+    <div id="warnPdf" class="aviso-warn hidden"></div>
+  </div>
+
+  <!-- PASO 2: CONFIGURACIÓN GENERAL DE LA SEMANA -->
+  <div class="card-panel hidden" id="panelConfig">
+    <h2>2. Fechas y datos comunes para los permisos</h2>
+    <p class="sub">Ajusta la vigencia y el responsable por defecto. Puedes aplicarlos a todos los permisos de abajo con un clic, o editar cada uno individualmente.</p>
+    <div class="grid-cfg">
+      <div class="campo">
+        <label>Modo de programación</label>
+        <select id="modoVigencia">
+          <option value="semanal">Un permiso por actividad (toda la semana)</option>
+          <option value="diario">Un permiso por día seleccionado</option>
+        </select>
+      </div>
+      <div class="campo"><label>Desde — Fecha</label><input type="date" id="cfgDesdeFecha"></div>
+      <div class="campo"><label>Desde — Hora</label><input type="time" id="cfgDesdeHora" value="07:00"></div>
+      <div class="campo"><label>Hasta — Fecha</label><input type="date" id="cfgHastaFecha"></div>
+      <div class="campo"><label>Hasta — Hora</label><input type="time" id="cfgHastaHora" value="17:00"></div>
+      <div class="campo"><label>Responsable por defecto</label><input type="text" id="cfgResponsable" placeholder="Nombre del responsable"></div>
+    </div>
+    <div id="boxDias" class="hidden" style="margin-top:10px;">
+      <div style="font-size:12px;font-weight:700;color:var(--pui-muted,var(--pizarra-550));">Días a generar (cada día de 07:00 a 17:00 o el horario elegido):</div>
+      <div class="dias-wrap" id="diasWrap"></div>
+    </div>
+    <div style="margin-top:12px;">
+      <button type="button" class="btn btn-sec" id="btnAplicarTodos">Aplicar fechas y responsable a todos</button>
+    </div>
+  </div>
+
+  <!-- PASO 3: LISTA DE PERMISOS A PROGRAMAR -->
+  <div class="card-panel hidden" id="panelLista">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <div>
+        <h2 style="margin:0;">3. Revisar permisos a programar</h2>
+        <p class="sub" style="margin:4px 0 0;">Desmarca los que no necesites o edita cualquier campo antes de enviarlos a Google Sheets.</p>
+      </div>
+      <button type="button" class="btn btn-sec" id="btnAgregarOtro">+ Otro permiso</button>
+    </div>
+    <div class="perm-list" id="permList"></div>
+  </div>
+
+  <div class="sticky-bar hidden" id="stickyBar">
+    <div class="resumen-txt" id="resumenTxt">0 permiso(s) seleccionados</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <a href="dashboard.html" class="btn btn-sec hidden" id="btnIrTablero">Ver en Tablero →</a>
+      <button type="button" class="btn btn-ok" id="btnProgramarTodos">📅 Programar permisos en el portal</button>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+OfflineBanner.init();
+window.addEventListener('load', () => {
+  if (typeof UpdateManager !== 'undefined') UpdateManager.init();
+});
+
+const TIPO_META = {
+  caliente:   { nombre: 'Trabajo en Caliente',   prefijo: 'PTC', color: 'var(--rojo-510,#c8461a)',   icono: '🔥', archivo: 'permiso-trabajo-caliente.html' },
+  izajes:     { nombre: 'Izajes de Cargas',      prefijo: 'PIC', color: 'var(--teal-550,#0d9488)',   icono: '🏗️', archivo: 'permiso-izajes-cargas.html' },
+  alturas:    { nombre: 'Trabajo en Alturas',    prefijo: 'PTA', color: 'var(--azul-610,#1d4ed8)',   icono: '🧗', archivo: 'permiso-trabajo-alturas.html' },
+  electrico:  { nombre: 'Trabajo Eléctrico',     prefijo: 'PTE', color: 'var(--ambar-410,#d97706)',  icono: '⚡', archivo: 'permiso-trabajo-electrico.html' },
+  confinados: { nombre: 'Espacios Confinados',   prefijo: 'PEC', color: 'var(--morado-600,#7c3aed)', icono: '🕳️', archivo: 'permiso-espacios-confinados.html' }
+};
+
+const MESES = {
+  enero:1, febrero:2, marzo:3, abril:4, mayo:5, junio:6,
+  julio:7, agosto:8, septiembre:9, setiembre:9, octubre:10, noviembre:11, diciembre:12
+};
+
+let semanaMeta = { texto: '', desde: '', hasta: '', elaboro: '' };
+let actividadesBase = []; // actividades parseadas (antes de expandir por días si aplica)
+let permisosPlan = [];    // lista editable en pantalla
+let nextId = 1;
+
+const $ = (id) => document.getElementById(id);
+
+/* ── Carga perezosa de PDF.js desde CDN solo cuando se sube un PDF ── */
+let pdfjsReady = null;
+function cargarPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (pdfjsReady) return pdfjsReady;
+  pdfjsReady = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    s.onload = () => {
+      if (!window.pdfjsLib) { reject(new Error('No se pudo inicializar el lector de PDF.')); return; }
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      resolve(window.pdfjsLib);
+    };
+    s.onerror = () => reject(new Error('Sin conexión para cargar el lector de PDF. Usa el botón "Pegar texto del PDF manualmente".'));
+    document.head.appendChild(s);
+  });
+  return pdfjsReady;
+}
+
+async function extraerTextoPdf(file) {
+  const lib = await cargarPdfJs();
+  const buf = await file.arrayBuffer();
+  const pdf = await lib.getDocument({ data: buf }).promise;
+  const paginas = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    // Agrupar fragmentos por coordenada Y para conservar líneas ordenadas
+    const lineasMap = [];
+    tc.items.forEach((it) => {
+      const str = String(it.str || '');
+      if (!str.trim()) return;
+      const y = Math.round(it.transform[5] / 3) * 3;
+      const x = it.transform[4];
+      let grupo = lineasMap.find((g) => Math.abs(g.y - y) <= 3);
+      if (!grupo) { grupo = { y, items: [] }; lineasMap.push(grupo); }
+      grupo.items.push({ x, str });
+    });
+    lineasMap.sort((a, b) => b.y - a.y);
+    const textoPag = lineasMap.map((g) => {
+      g.items.sort((a, b) => a.x - b.x);
+      return g.items.map((i) => i.str).join(' ').replace(/\s+/g, ' ').trim();
+    }).join('\n');
+    paginas.push(textoPag);
+  }
+  return paginas.join('\n');
+}
+
+/* ── Parser del formato DP-DC-011 (Notificación semanal de actividades a SSTA) ── */
+function isoDe(anio, mes, dia) {
+  return String(anio) + '-' + String(mes).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+}
+
+function parsearRangoSemana(texto) {
+  const limpio = texto.replace(/\s+/g, ' ');
+  // Caso 1: "14 al 20 de diciembre de 2026"
+  let m = /(\d{1,2})\s+al\s+(\d{1,2})\s+de\s+([a-záéíóú]+)\s+de\s+(\d{4})/i.exec(limpio);
+  if (m) {
+    const mes = MESES[m[3].toLowerCase()];
+    if (mes) return { texto: m[0], desde: isoDe(m[4], mes, m[1]), hasta: isoDe(m[4], mes, m[2]) };
+  }
+  // Caso 2: "28 de noviembre al 4 de diciembre de 2026"
+  m = /(\d{1,2})\s+de\s+([a-záéíóú]+)\s+al\s+(\d{1,2})\s+de\s+([a-záéíóú]+)\s+de\s+(\d{4})/i.exec(limpio);
+  if (m) {
+    const m1 = MESES[m[2].toLowerCase()], m2 = MESES[m[4].toLowerCase()];
+    const a2 = Number(m[5]);
+    const a1 = m1 > m2 ? a2 - 1 : a2;
+    if (m1 && m2) return { texto: m[0], desde: isoDe(a1, m1, m[1]), hasta: isoDe(a2, m2, m[3]) };
+  }
+  return { texto: '', desde: '', hasta: '' };
+}
+
+function limpiarPiesDePagina(texto) {
+  return texto
+    .replace(/DP-DC-011\s*\|\s*Versión[^\n]*/gi, '')
+    .replace(/Pág\.\s*\d+\s*de\s*\d+/gi, '')
+    .replace(/\r/g, '');
+}
+
+function parsearNotificacionSemanal(rawText) {
+  const texto = limpiarPiesDePagina(rawText);
+  const rango = parsearRangoSemana(texto);
+  let elaboro = '';
+  const mElab = /ELABOR[ÓO]\s*\n?\s*([A-ZÁÉÍÓÚÑa-záéíóúñ ]{4,60})(?:\n|SEMANA|DIRIGIDO)/i.exec(texto);
+  if (mElab) elaboro = mElab[1].trim();
+
+  // Cortar desde "DETALLE Y PASO A PASO"
+  const idxDet = texto.search(/DETALLE\s+Y\s+PASO\s+A\s+PASO/i);
+  const cuerpo = idxDet >= 0 ? texto.slice(idxDet) : texto;
+
+  // Cada actividad inicia con una línea que termina en CONTINÚA / NUEVA / SE CIERRA
+  const lineas = cuerpo.split('\n').map((l) => l.trim()).filter(Boolean);
+  const bloques = [];
+  let actual = null;
+  for (let i = 0; i < lineas.length; i++) {
+    const l = lineas[i];
+    if (/^DETALLE\s+Y\s+PASO\s+A\s+PASO$/i.test(l)) continue;
+    if (/^Este documento notifica las actividades/i.test(l)) break;
+    const mHead = /^(.{3,120}?)\s+(CONTIN[ÚU]A|NUEVA|SE CIERRA)$/i.exec(l);
+    if (mHead && !/^Nuevas:/i.test(l) && !/^N°\s+ACTIVIDAD/i.test(l)) {
+      if (actual) bloques.push(actual);
+      actual = { titulo: mHead[1].trim(), estado: mHead[2].toUpperCase(), lineas: [] };
+    } else if (actual) {
+      actual.lineas.push(l);
+    }
+  }
+  if (actual) bloques.push(actual);
+
+  const avisos = [];
+  const actividades = bloques.map((b) => {
+    const txt = b.lineas.join('\n');
+    const extraerCampo = (etq, sigs) => {
+      const re = new RegExp(etq + '\\s*[:\\n]\\s*([\\s\\S]*?)(?=\\n(?:' + sigs.join('|') + ')\\b|$)', 'i');
+      const m = re.exec(txt);
+      return m ? m[1].replace(/\s+/g, ' ').trim() : '';
+    };
+    const sigComunes = ['CLIENTE', 'C[ÓO]DIGO DE PEDIDO', 'LUGAR', 'PERSONAL', 'DESCRIPCI[ÓO]N', 'TRABAJOS DE ALTO RIESGO', 'PASO A PASO', 'OBSERVACIONES', 'No contempla:', 'Sin responder:'];
+    const cliente = extraerCampo('CLIENTE', sigComunes);
+    const pedido = extraerCampo('C[ÓO]DIGO DE PEDIDO', sigComunes);
+    const lugar = extraerCampo('LUGAR', sigComunes) || 'Planta INDIMON';
+    const personal = extraerCampo('PERSONAL', sigComunes);
+    const descripcion = extraerCampo('DESCRIPCI[ÓO]N', sigComunes);
+    const observaciones = extraerCampo('OBSERVACIONES', ['Este documento', 'Elaboró']);
+
+    const mSinResp = /Sin responder:\s*([^\n]+)/i.exec(txt);
+    if (mSinResp) avisos.push(b.titulo + ' → Sin responder en PDF: ' + mSinResp[1].trim());
+
+    // Extraer solo la sección "TRABAJOS DE ALTO RIESGO Y CONDICIONES" antes de "No contempla:" o "PASO A PASO"
+    const mTar = /TRABAJOS DE ALTO RIESGO Y CONDICIONES([\s\S]*?)(?=No contempla:|Sin responder:|PASO A PASO|$)/i.exec(txt);
+    const tarTxt = mTar ? mTar[1] : '';
+
+    const buscarRiesgo = (pat) => {
+      const re = new RegExp(pat + '\\s+([^\\n]+(?:\\n(?!(?:Trabajo en caliente|Corte, esmerilado|Perforaci[óo]n|Izaje de cargas|Cargue, descargue|Trabajo en alturas|Espacios confinados|Pruebas de presi[óo]n|Ensayos no destructivos|Preparaci[óo]n de superficie|Trabajos el[ée]ctricos|Energ[íi]as peligrosas|Gases y sustancias|Trabajo fuera de planta|Otras actividades))[^\\n]+)*)', 'i');
+      const m = re.exec(tarTxt);
+      return m ? m[1].replace(/\s+/g, ' ').trim() : null;
+    };
+
+    const riesgos = {
+      caliente:   buscarRiesgo('Trabajo en caliente'),
+      izajes:     buscarRiesgo('Izaje de cargas'),
+      alturas:    buscarRiesgo('Trabajo en alturas'),
+      electrico:  buscarRiesgo('Trabajos el[ée]ctricos'),
+      confinados: buscarRiesgo('Espacios confinados')
+    };
+    const corte = buscarRiesgo('Corte, esmerilado y pulido');
+    const loto = buscarRiesgo('Energ[íi]as peligrosas y bloqueo \\(LOTO\\)');
+    const gases = buscarRiesgo('Gases y sustancias qu[íi]micas');
+
+    return {
+      titulo: b.titulo, estado: b.estado, cliente, pedido, lugar, personal,
+      descripcion, observaciones, riesgos, corte, loto, gases
+    };
+  });
+
+  return { rango, elaboro, actividades, avisos };
+}
+
+/* ── Construye los permisos propuestos a partir de las actividades ── */
+function construirPermisosDesdeActividades() {
+  const modo = $('modoVigencia').value;
+  const desdeF = $('cfgDesdeFecha').value || hoyIso();
+  const hastaF = $('cfgHastaFecha').value || desdeF;
+  const desdeH = $('cfgDesdeHora').value || '07:00';
+  const hastaH = $('cfgHastaHora').value || '17:00';
+  const respDef = $('cfgResponsable').value.trim();
+
+  const diasElegidos = modo === 'diario'
+    ? [...document.querySelectorAll('#diasWrap input[type=checkbox]:checked')].map((c) => c.value)
+    : [];
+
+  const rangos = (modo === 'diario' && diasElegidos.length)
+    ? diasElegidos.map((d) => ({ desde: d, hasta: d }))
+    : [{ desde: desdeF, hasta: hastaF }];
+
+  const lista = [];
+  actividadesBase.forEach((act) => {
+    const tiposAct = Object.keys(TIPO_META).filter((k) => !!act.riesgos[k]);
+    if (!tiposAct.length) return; // ej. Orden y Aseo sin permiso de alto riesgo
+
+    const encabezado = [act.pedido, act.cliente].filter(Boolean).join(' · ');
+    const descBase = (encabezado ? '[' + encabezado + '] ' : '') + act.titulo + (act.descripcion ? ' — ' + act.descripcion : '');
+
+    tiposAct.forEach((tipo) => {
+      const detalleRiesgo = act.riesgos[tipo] || '';
+      const otrosPermisos = tiposAct.filter((t) => t !== tipo).map((t) => TIPO_META[t].nombre);
+      if (act.loto && tipo !== 'electrico') otrosPermisos.push('Bloqueo y etiquetado (LOTO)');
+
+      let herramientas = detalleRiesgo;
+      if (tipo === 'caliente' && act.corte) herramientas = [detalleRiesgo, act.corte].filter(Boolean).join(', ');
+
+      const obsPartes = [];
+      if (semanaMeta.texto) obsPartes.push('Programación semanal: ' + semanaMeta.texto);
+      if (act.personal) obsPartes.push('Personal notificado: ' + act.personal);
+      if (act.loto && (tipo === 'electrico' || tipo === 'caliente')) obsPartes.push('LOTO: ' + act.loto);
+      if (act.gases && (tipo === 'caliente' || tipo === 'confinados')) obsPartes.push('Gases/químicos: ' + act.gases);
+      if (act.observaciones) obsPartes.push(act.observaciones);
+
+      let alturaAprox = '';
+      if (tipo === 'alturas') {
+        const mAlt = /altura aprox\.?:\s*([^\n·]+)/i.exec(detalleRiesgo);
+        if (mAlt) alturaAprox = mAlt[1].trim();
+      }
+
+      rangos.forEach((rg) => {
+        lista.push({
+          id: nextId++,
+          activo: true,
+          tipo,
+          actividad: act.titulo,
+          descripcion: descBase,
+          sitio: act.lugar || 'Planta INDIMON',
+          herramientas,
+          desdeFecha: rg.desde,
+          desdeHora: desdeH,
+          hastaFecha: rg.hasta,
+          hastaHora: hastaH,
+          responsable: respDef,
+          observaciones: obsPartes.join(' · '),
+          permAdicional: otrosPermisos.length ? 'Si' : 'No',
+          cualPermiso: otrosPermisos.join(', '),
+          alturaAprox,
+          estadoEnvio: null, // null | 'run' | 'ok' | 'err'
+          codigoGenerado: '',
+          errorEnvio: ''
+        });
+      });
+    });
+  });
+
+  permisosPlan = lista;
+  renderPermisos();
+}
+
+function hoyIso() {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+}
+
+function poblarDiasSemana(desdeIso, hastaIso) {
+  const wrap = $('diasWrap');
+  wrap.innerHTML = '';
+  if (!desdeIso || !hastaIso) return;
+  const [a1, m1, d1] = desdeIso.split('-').map(Number);
+  const [a2, m2, d2] = hastaIso.split('-').map(Number);
+  const cur = new Date(a1, m1 - 1, d1);
+  const end = new Date(a2, m2 - 1, d2);
+  let count = 0;
+  while (cur <= end && count < 10) {
+    const iso = isoDe(cur.getFullYear(), cur.getMonth() + 1, cur.getDate());
+    const dow = cur.getDay(); // 0=dom, 6=sáb
+    const checked = dow !== 0; // lun-sáb por defecto
+    const lblTxt = cur.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace('.', '');
+    const lbl = document.createElement('label');
+    lbl.className = 'dia-chip' + (checked ? ' on' : '');
+    lbl.innerHTML = '<input type="checkbox" value="' + iso + '"' + (checked ? ' checked' : '') + '> ' + esc(lblTxt);
+    lbl.querySelector('input').addEventListener('change', (e) => {
+      lbl.classList.toggle('on', e.target.checked);
+      if (actividadesBase.length) construirPermisosDesdeActividades();
+    });
+    wrap.appendChild(lbl);
+    cur.setDate(cur.getDate() + 1);
+    count++;
+  }
+}
+
+function renderPermisos() {
+  const cont = $('permList');
+  if (!permisosPlan.length) {
+    cont.innerHTML = '<div style="padding:18px;text-align:center;color:var(--pui-muted,#64748b);font-size:13.5px;">No hay permisos en la lista todavía. Sube un PDF semanal o toca "+ Otro permiso".</div>';
+    actualizarResumenBarra();
+    return;
+  }
+  cont.innerHTML = permisosPlan.map((p) => {
+    const M = TIPO_META[p.tipo] || TIPO_META.caliente;
+    const estadoHtml = p.estadoEnvio === 'ok'
+      ? '<span class="perm-state ok">✓ Programado · <a href="' + M.archivo + '?code=' + encodeURIComponent(p.codigoGenerado) + '" style="color:inherit;">' + esc(p.codigoGenerado) + '</a></span>'
+      : (p.estadoEnvio === 'err'
+        ? '<span class="perm-state err">⚠ ' + esc(p.errorEnvio || 'Error') + '</span>'
+        : (p.estadoEnvio === 'run' ? '<span class="perm-state run">Guardando…</span>' : ''));
+    const dis = p.estadoEnvio === 'ok' ? ' disabled' : '';
+    const tiposOpts = Object.keys(TIPO_META).map((k) =>
+      '<option value="' + k + '"' + (k === p.tipo ? ' selected' : '') + '>' + TIPO_META[k].icono + ' ' + TIPO_META[k].nombre + '</option>'
+    ).join('');
+    return '<div class="perm-card' + (p.activo ? '' : ' off') + '" data-id="' + p.id + '" style="--c:' + M.color + '">' +
+      '<div class="perm-head">' +
+        '<div class="perm-head-left">' +
+          '<input type="checkbox" class="perm-chk" data-f="activo"' + (p.activo ? ' checked' : '') + dis + '>' +
+          '<span class="perm-badge">' + M.icono + ' ' + esc(M.nombre) + '</span>' +
+          '<span class="perm-act">' + esc(p.actividad || 'Permiso manual') + '</span>' +
+        '</div>' +
+        estadoHtml +
+      '</div>' +
+      '<div class="perm-grid">' +
+        '<div class="campo"><label>Tipo de permiso</label><select data-f="tipo"' + dis + '>' + tiposOpts + '</select></div>' +
+        '<div class="campo"><label>Desde — Fecha</label><input type="date" data-f="desdeFecha" value="' + esc(p.desdeFecha) + '"' + dis + '></div>' +
+        '<div class="campo"><label>Desde — Hora</label><input type="time" data-f="desdeHora" value="' + esc(p.desdeHora) + '"' + dis + '></div>' +
+        '<div class="campo"><label>Hasta — Fecha</label><input type="date" data-f="hastaFecha" value="' + esc(p.hastaFecha) + '"' + dis + '></div>' +
+        '<div class="campo"><label>Hasta — Hora</label><input type="time" data-f="hastaHora" value="' + esc(p.hastaHora) + '"' + dis + '></div>' +
+        '<div class="campo"><label>Sitio</label><input type="text" data-f="sitio" value="' + esc(p.sitio) + '"' + dis + '></div>' +
+        '<div class="campo"><label>Responsable</label><input type="text" data-f="responsable" value="' + esc(p.responsable) + '"' + dis + '></div>' +
+        '<div class="campo full"><label>Descripción del trabajo</label><textarea data-f="descripcion"' + dis + '>' + esc(p.descripcion) + '</textarea></div>' +
+        '<div class="campo full"><label>Herramientas y/o equipos</label><input type="text" data-f="herramientas" value="' + esc(p.herramientas) + '"' + dis + '></div>' +
+        '<div class="campo full"><label>Observaciones / notas SSTA</label><input type="text" data-f="observaciones" value="' + esc(p.observaciones) + '"' + dis + '></div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  cont.querySelectorAll('.perm-card').forEach((card) => {
+    const id = Number(card.dataset.id);
+    const p = permisosPlan.find((x) => x.id === id);
+    if (!p) return;
+    card.querySelectorAll('[data-f]').forEach((el) => {
+      const f = el.dataset.f;
+      const ev = (el.type === 'checkbox' || el.tagName === 'SELECT') ? 'change' : 'input';
+      el.addEventListener(ev, () => {
+        p[f] = el.type === 'checkbox' ? el.checked : el.value;
+        if (f === 'activo') card.classList.toggle('off', !p.activo);
+        if (f === 'tipo') renderPermisos();
+        actualizarResumenBarra();
+      });
+    });
+  });
+  actualizarResumenBarra();
+}
+
+function actualizarResumenBarra() {
+  const pendientes = permisosPlan.filter((p) => p.activo && p.estadoEnvio !== 'ok');
+  const hechos = permisosPlan.filter((p) => p.estadoEnvio === 'ok');
+  $('resumenTxt').textContent = pendientes.length + ' pendiente(s) por programar' + (hechos.length ? ' · ' + hechos.length + ' ya programado(s) ✓' : '');
+  $('btnProgramarTodos').disabled = !pendientes.length;
+  $('btnProgramarTodos').textContent = '📅 Programar ' + pendientes.length + ' permiso(s)';
+  $('btnIrTablero').classList.toggle('hidden', hechos.length === 0);
+}
+
+function generarCodigo(prefijo) {
+  const d = new Date();
+  return prefijo + '-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-' + String(Math.floor(Math.random() * 900000) + 100000);
+}
+
+function procesarTextoCargado(texto, nombreOrigen) {
+  const res = parsearNotificacionSemanal(texto);
+  semanaMeta = {
+    texto: res.rango.texto || '',
+    desde: res.rango.desde || hoyIso(),
+    hasta: res.rango.hasta || res.rango.desde || hoyIso(),
+    elaboro: res.elaboro || ''
+  };
+  actividadesBase = res.actividades;
+
+  $('cfgDesdeFecha').value = semanaMeta.desde;
+  $('cfgHastaFecha').value = semanaMeta.hasta;
+  if (semanaMeta.elaboro && !$('cfgResponsable').value) $('cfgResponsable').value = semanaMeta.elaboro;
+  poblarDiasSemana(semanaMeta.desde, semanaMeta.hasta);
+
+  $('panelConfig').classList.remove('hidden');
+  $('panelLista').classList.remove('hidden');
+  $('stickyBar').classList.remove('hidden');
+
+  construirPermisosDesdeActividades();
+
+  const sinAltoRiesgo = actividadesBase.filter((a) => !Object.keys(TIPO_META).some((k) => !!a.riesgos[k])).map((a) => a.titulo);
+  const info = $('infoPdf');
+  info.innerHTML = '<b>✓ ' + esc(nombreOrigen) + ' analizado:</b> ' +
+    actividadesBase.length + ' actividad(es) detectada(s) · <b>' + permisosPlan.length + ' permiso(s) de alto riesgo</b> propuestos.' +
+    (semanaMeta.texto ? '<br>Semana detectada: <b>' + esc(semanaMeta.texto) + '</b>.' : '') +
+    (sinAltoRiesgo.length ? '<br>Sin permiso de alto riesgo requerido: ' + esc(sinAltoRiesgo.join(', ')) + '.' : '');
+  info.classList.remove('hidden');
+
+  const warn = $('warnPdf');
+  if (res.avisos.length) {
+    warn.innerHTML = '<b>⚠️ Atención en el PDF:</b><br>' + res.avisos.map((a) => '· ' + esc(a)).join('<br>');
+    warn.classList.remove('hidden');
+  } else {
+    warn.classList.add('hidden');
+  }
+}
+
+/* ── Envío en lote a los backends de Apps Script ── */
+async function programarTodos() {
+  const pendientes = permisosPlan.filter((p) => p.activo && p.estadoEnvio !== 'ok');
+  if (!pendientes.length) return;
+  if (!confirm('¿Programar ' + pendientes.length + ' permiso(s) en Google Sheets?\n\nQuedarán en estado PROGRAMADO (en la pestaña "Programados" del Tablero), listos para verificar en campo, firmar y habilitar el día del trabajo.')) return;
+
+  $('btnProgramarTodos').disabled = true;
+  let okCount = 0, errCount = 0;
+
+  for (const p of pendientes) {
+    const M = TIPO_META[p.tipo];
+    const B = PORTAL_CONFIG.BACKENDS[p.tipo];
+    if (!M || !B || !B.url) {
+      p.estadoEnvio = 'err';
+      p.errorEnvio = 'Backend no configurado';
+      errCount++;
+      renderPermisos();
+      continue;
+    }
+    p.estadoEnvio = 'run';
+    p.errorEnvio = '';
+    renderPermisos();
+
+    const code = generarCodigo(M.prefijo);
+    const payload = {
+      permitCode: code,
+      status: 'PROGRAMADO',
+      formVersion: 1,
+      createdAt: new Date().toISOString(),
+      semana: semanaMeta.texto || '',
+      descripcion: p.descripcion,
+      sitio: p.sitio,
+      herramientas: p.herramientas,
+      desdeFecha: p.desdeFecha,
+      desdeHora: p.desdeHora,
+      hastaFecha: p.hastaFecha,
+      hastaHora: p.hastaHora,
+      responsableTrabajo: p.responsable,
+      responsable: p.responsable,
+      observaciones: p.observaciones,
+      permAdicional: p.permAdicional || 'No',
+      cualPermiso: p.cualPermiso || '',
+      responsablesSigs: [],
+      ejecutantes: [],
+      firstSave: true,
+      opId: code + '-PROG-' + Date.now() + '-' + Math.random().toString(36).slice(2),
+      token: PORTAL_CONFIG.API_TOKEN
+    };
+    if (p.tipo === 'alturas' && p.alturaAprox) payload.alturaAprox = p.alturaAprox;
+
+    try {
+      const res = await fetchWithRetry(B.url, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+      });
+      const data = await res.json();
+      if (data && data.ok) {
+        p.estadoEnvio = 'ok';
+        p.codigoGenerado = data.permitCode || code;
+        okCount++;
+      } else {
+        p.estadoEnvio = 'err';
+        p.errorEnvio = (data && data.error) || 'El servidor rechazó el guardado';
+        errCount++;
+      }
+    } catch (e) {
+      p.estadoEnvio = 'err';
+      p.errorEnvio = 'Sin conexión o servidor no respondió';
+      errCount++;
+    }
+    renderPermisos();
+  }
+
+  alert(
+    'Resultado de la programación:\n\n' +
+    '✓ ' + okCount + ' permiso(s) programado(s) correctamente.\n' +
+    (errCount ? '⚠ ' + errCount + ' con error (puedes reintentar solo los que fallaron).' : 'Todos quedaron visibles en Tablero → Programados.')
+  );
+}
+
+/* ── Eventos de UI ── */
+async function manejarArchivo(file) {
+  if (!file) return;
+  const info = $('infoPdf');
+  info.textContent = 'Leyendo PDF «' + file.name + '»…';
+  info.classList.remove('hidden');
+  try {
+    const txt = await extraerTextoPdf(file);
+    procesarTextoCargado(txt, file.name);
+  } catch (err) {
+    info.innerHTML = '<b>No se pudo leer el PDF automáticamente:</b> ' + esc(err.message || err) +
+      '<br>Puedes abrir el PDF, copiar todo el texto (Ctrl+A, Ctrl+C) y usar «Pegar texto del PDF manualmente».';
+  }
+}
+
+$('pdfFile').addEventListener('change', (e) => manejarArchivo(e.target.files[0]));
+const dz = $('dropzone');
+['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
+['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
+dz.addEventListener('drop', (e) => manejarArchivo(e.dataTransfer.files[0]));
+
+$('btnPegarTexto').addEventListener('click', () => $('boxPegar').classList.toggle('hidden'));
+$('btnProcesarTexto').addEventListener('click', () => {
+  const t = $('txtManual').value.trim();
+  if (!t) { alert('Pega primero el texto del PDF.'); return; }
+  procesarTextoCargado(t, 'Texto pegado');
+});
+
+function agregarPermisoManual() {
+  $('panelConfig').classList.remove('hidden');
+  $('panelLista').classList.remove('hidden');
+  $('stickyBar').classList.remove('hidden');
+  const hoy = $('cfgDesdeFecha').value || hoyIso();
+  const hasta = $('cfgHastaFecha').value || hoy;
+  permisosPlan.push({
+    id: nextId++, activo: true, tipo: 'caliente', actividad: 'Actividad manual',
+    descripcion: '', sitio: 'Planta INDIMON', herramientas: '',
+    desdeFecha: hoy, desdeHora: $('cfgDesdeHora').value || '07:00',
+    hastaFecha: hasta, hastaHora: $('cfgHastaHora').value || '17:00',
+    responsable: $('cfgResponsable').value.trim(), observaciones: '',
+    permAdicional: 'No', cualPermiso: '', alturaAprox: '',
+    estadoEnvio: null, codigoGenerado: '', errorEnvio: ''
+  });
+  renderPermisos();
+}
+$('btnAgregarManual').addEventListener('click', agregarPermisoManual);
+$('btnAgregarOtro').addEventListener('click', agregarPermisoManual);
+
+$('modoVigencia').addEventListener('change', () => {
+  const diario = $('modoVigencia').value === 'diario';
+  $('boxDias').classList.toggle('hidden', !diario);
+  if (diario) poblarDiasSemana($('cfgDesdeFecha').value, $('cfgHastaFecha').value);
+  if (actividadesBase.length) construirPermisosDesdeActividades();
+});
+$('cfgDesdeFecha').addEventListener('change', () => {
+  if ($('modoVigencia').value === 'diario') poblarDiasSemana($('cfgDesdeFecha').value, $('cfgHastaFecha').value);
+});
+$('cfgHastaFecha').addEventListener('change', () => {
+  if ($('modoVigencia').value === 'diario') poblarDiasSemana($('cfgDesdeFecha').value, $('cfgHastaFecha').value);
+});
+
+$('btnAplicarTodos').addEventListener('click', () => {
+  const df = $('cfgDesdeFecha').value, dh = $('cfgDesdeHora').value;
+  const hf = $('cfgHastaFecha').value, hh = $('cfgHastaHora').value;
+  const resp = $('cfgResponsable').value.trim();
+  const modo = $('modoVigencia').value;
+  permisosPlan.forEach((p) => {
+    if (p.estadoEnvio === 'ok') return;
+    if (modo === 'semanal') {
+      if (df) p.desdeFecha = df;
+      if (hf) p.hastaFecha = hf;
+    }
+    if (dh) p.desdeHora = dh;
+    if (hh) p.hastaHora = hh;
+    if (resp) p.responsable = resp;
+  });
+  renderPermisos();
+});
+
+$('btnProgramarTodos').addEventListener('click', programarTodos);
+</script>
+</body>
+</html>
