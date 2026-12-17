@@ -51,7 +51,12 @@ const COLS_ATS = ['atsCode', 'version', 'fechaDesde', 'fechaHasta', 'centroCosto
                   'estado', 'cerradoEn', 'cerradoPor', 'motivoCierre'];
 // Posición (desde 0) de las columnas de estado dentro de una fila de "ATS".
 const C_ESTADO = 16, C_CERRADO_EN = 17, C_CERRADO_POR = 18, C_MOTIVO = 19;
-const esCerrado_ = (fila) => String(fila[C_ESTADO] || '').toUpperCase() === 'CERRADO';
+const estadoDe_ = (fila) => {
+  const e = String(fila[C_ESTADO] || '').toUpperCase().trim();
+  if (e === 'CERRADO' || e === 'PROGRAMADO' || e === 'ANULADO') return e;
+  return 'ABIERTO';
+};
+const esCerrado_ = (fila) => estadoDe_(fila) === 'CERRADO';
 
 // Máximo de caracteres por celda que se usa. Google Sheets admite 50.000;
 // se deja margen.
@@ -356,6 +361,7 @@ function doPost(e) {
 
   if (body.action === 'agregarParticipantes') return agregarParticipantes_(body);
   if (body.action === 'cerrarAts') return cerrarAts_(body);
+  if (body.action === 'anularProgramado') return anularProgramado_(body);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -386,19 +392,34 @@ function doPost(e) {
 
     const sheet = getAtsSheet_();
     const existentes = filasPorValor_(sheet, 1, code);
-    let version = 1, creado = ahora;
+    const estadoPedido = texto_(body.estado).toUpperCase().trim();
+    const quiereProgramado = estadoPedido === 'PROGRAMADO';
+    let version = 1, creado = ahora, estadoPrevio = null;
     if (existentes.length) {
       const prev = sheet.getRange(existentes[0], 1, 1, COLS_ATS.length).getValues()[0];
+      estadoPrevio = estadoDe_(prev);
       // Un ATS cerrado queda en firme: solo se consulta e imprime.
-      if (esCerrado_(prev)) {
+      if (estadoPrevio === 'CERRADO') {
         registrarEvento_(code, 'GUARDAR', 'RECHAZADO', 'El ATS ya está cerrado', body.opId, prev[1], '');
         return jsonOut_({ ok: false, cerrado: true,
                           error: 'Este ATS ya está cerrado (' + texto_(prev[C_MOTIVO]) + '). Queda solo para consulta e impresión.' });
       }
+      if (estadoPrevio === 'ANULADO') {
+        registrarEvento_(code, 'GUARDAR', 'RECHAZADO', 'El ATS programado fue anulado', body.opId, prev[1], '');
+        return jsonOut_({ ok: false, error: 'Este ATS programado fue anulado, no se puede modificar.' });
+      }
+      if (estadoPrevio === 'ABIERTO' && quiereProgramado) {
+        registrarEvento_(code, 'ACTUALIZAR_PROGRAMADO', 'RECHAZADO', 'No se puede devolver un ATS abierto a programado', body.opId, prev[1], '');
+        return jsonOut_({ ok: false, error: 'Este ATS ya está abierto, no se puede volver a programar.' });
+      }
       version = (Number(prev[1]) || 0) + 1;
       creado = prev[14] || ahora;
     }
+    const estadoFinal = quiereProgramado ? 'PROGRAMADO' : 'ABIERTO';
+    const esHabilitacion = estadoPrevio === 'PROGRAMADO' && estadoFinal === 'ABIERTO';
+    if (esHabilitacion) creado = ahora;
     sinFirmas.version = version;
+    sinFirmas.estado = estadoFinal;
 
     // Dos dispositivos con el mismo ATS abierto (el supervisor edita en la
     // tablet mientras SSTA firma en su celular): si este envío se armó sobre
@@ -434,14 +455,23 @@ function doPost(e) {
     const fila = [code, version, r.fechaDesde, r.fechaHasta, r.centroCostos, r.area, r.trabajo, r.permisos,
                   r.tareas, r.peligros, r.participantes, r.firmasParticipantes, r.lider, r.nombresParticipantes,
                   creado, ahora];
-    if (existentes.length) sheet.getRange(existentes[0], 1, 1, fila.length).setValues([fila]);
-    else sheet.appendRow(fila.concat(['ABIERTO', '', '', '']));
+    if (existentes.length) {
+      sheet.getRange(existentes[0], 1, 1, fila.length).setValues([fila]);
+      sheet.getRange(existentes[0], C_ESTADO + 1, 1, 1).setValue(estadoFinal);
+    } else {
+      sheet.appendRow(fila.concat([estadoFinal, '', '', '']));
+    }
 
     const resumenTxt = r.tareas + ' tareas · ' + r.peligros + ' peligros · ' + r.participantes + ' participantes (' +
                        r.firmasParticipantes + ' firmados) · ' + r.firmasFinales + '/3 firmas finales';
-    registrarEvento_(code, 'GUARDAR', 'APLICADO', existentes.length ? 'Actualización' : 'Creación', body.opId, version, resumenTxt);
+    const accionEv = esHabilitacion ? 'HABILITAR'
+      : (quiereProgramado ? (existentes.length ? 'ACTUALIZAR_PROGRAMADO' : 'PROGRAMAR') : 'GUARDAR');
+    const detalleEv = esHabilitacion ? 'Habilitado desde ATS programado'
+      : (quiereProgramado ? (existentes.length ? 'Ajuste a ATS programado' : 'ATS programado (pendiente de habilitar en campo)')
+        : (existentes.length ? 'Actualización' : 'Creación'));
+    registrarEvento_(code, accionEv, 'APLICADO', detalleEv, body.opId, version, resumenTxt);
 
-    return jsonOut_({ ok: true, code: code, version: version, resumen: {
+    return jsonOut_({ ok: true, code: code, version: version, estado: estadoFinal, resumen: {
       tareas: r.tareas, peligros: r.peligros, participantes: r.participantes,
       firmasParticipantes: r.firmasParticipantes, firmasFinales: r.firmasFinales } });
   } catch (err) {
@@ -575,6 +605,10 @@ function cerrarAts_(body) {
       return jsonOut_({ ok: false, error: 'No existe un ATS con el código ' + code + '.' });
     }
     const prev = sheet.getRange(filas[0], 1, 1, COLS_ATS.length).getValues()[0];
+    if (estadoDe_(prev) === 'PROGRAMADO') {
+      registrarEvento_(code, 'CERRAR', 'RECHAZADO', 'Intento de cerrar un ATS PROGRAMADO sin habilitarlo', body.opId, prev[1], '');
+      return jsonOut_({ ok: false, error: 'Un ATS programado debe habilitarse antes de cerrarse (o anularse si no se realizó).' });
+    }
     if (esCerrado_(prev)) {
       // Dos personas cerrando a la vez, o un reenvío: el primer cierre es el que vale.
       registrarEvento_(code, 'CERRAR', 'DUPLICADO', 'Ya estaba cerrado', body.opId, prev[1], '');
@@ -623,6 +657,35 @@ function cerrarAts_(body) {
   }
 }
 
+function anularProgramado_(body) {
+  const code = texto_(body.code);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getAtsSheet_();
+    const filas = filasPorValor_(sheet, 1, code);
+    if (!filas.length) {
+      registrarEvento_(code, 'ANULAR_PROGRAMADO', 'RECHAZADO', 'El ATS no existe', body.opId, '', '');
+      return jsonOut_({ ok: false, error: 'No existe un ATS con el código ' + code + '.' });
+    }
+    const prev = sheet.getRange(filas[0], 1, 1, COLS_ATS.length).getValues()[0];
+    if (estadoDe_(prev) !== 'PROGRAMADO') {
+      registrarEvento_(code, 'ANULAR_PROGRAMADO', 'RECHAZADO', 'Solo se pueden anular ATS programados (actual: ' + estadoDe_(prev) + ')', body.opId, prev[1], '');
+      return jsonOut_({ ok: false, error: 'Solo se pueden anular ATS en estado PROGRAMADO.' });
+    }
+    const ahora = new Date();
+    sheet.getRange(filas[0], 16, 1, 1).setValue(ahora);
+    sheet.getRange(filas[0], C_ESTADO + 1, 1, 1).setValue('ANULADO');
+    registrarEvento_(code, 'ANULAR_PROGRAMADO', 'APLICADO', texto_(body.motivo) || 'Anulado antes de habilitarse', body.opId, prev[1], '');
+    return jsonOut_({ ok: true, code: code, estado: 'ANULADO' });
+  } catch (err) {
+    registrarEvento_(code, 'ANULAR_PROGRAMADO', 'RECHAZADO', 'Error: ' + err.message, body.opId, '', '');
+    return jsonOut_({ ok: false, error: err.message });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /* ================= LECTURA ================= */
 
 function leerAts_(code) {
@@ -657,7 +720,7 @@ function doGet(e) {
     if (!res.ats) return jsonOut_({ ok: false, error: res.error });
     const r = resumir_(res.ats);
     return jsonOut_({ ok: true, code: p.code, version: res.fila[1], updatedAt: res.fila[15], ats: res.ats,
-                      estado: esCerrado_(res.fila) ? 'CERRADO' : 'ABIERTO',
+                      estado: estadoDe_(res.fila),
                       resumen: { tareas: r.tareas, peligros: r.peligros, participantes: r.participantes,
                                  firmasParticipantes: r.firmasParticipantes, firmasFinales: r.firmasFinales } });
   }
@@ -670,10 +733,12 @@ function doGet(e) {
     if (last >= 2) {
       sheet.getRange(2, 1, last - 1, COLS_ATS.length).getValues().forEach(function (f) {
         if (!f[0]) return;
+        const est = estadoDe_(f);
+        if (est === 'ANULADO') return;
         out.push({ code: f[0], version: f[1], fechaDesde: f[2], fechaHasta: f[3], centroCostos: f[4], area: f[5],
                    trabajo: texto_(f[6]).slice(0, 160), permisos: f[7], tareas: f[8], peligros: f[9],
                    participantes: f[10], firmasParticipantes: f[11], lider: f[12], updatedAt: f[15],
-                   estado: esCerrado_(f) ? 'CERRADO' : 'ABIERTO', cerradoEn: f[C_CERRADO_EN],
+                   estado: est, cerradoEn: f[C_CERRADO_EN],
                    cerradoPor: f[C_CERRADO_POR], motivoCierre: f[C_MOTIVO] });
       });
     }

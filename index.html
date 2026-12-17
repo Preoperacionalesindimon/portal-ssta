@@ -659,11 +659,11 @@
             </div>
           </a>
 
-          <a class="card searchable-card" data-search="programar semana adelantar permisos notificacion semanal pdf dp-dc-011 programados" href="programar-semana.html">
+          <a class="card searchable-card" data-search="programar semana adelantar permisos ats notificacion semanal pdf dp-dc-011 programados" href="programar-semana.html">
             <div class="card-icon"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg></div>
             <div class="card-text">
-              <div class="card-title">Programar permisos de la semana</div>
-              <div class="card-sub">DP-DC-011 · Importa el PDF semanal y adelanta permisos</div>
+              <div class="card-title">Programar ATS y permisos</div>
+              <div class="card-sub">DP-DC-011 · Importa el PDF semanal y adelanta ATS y permisos</div>
               <div class="ext-badge permit">Programar semana</div>
             </div>
           </a>
@@ -1156,7 +1156,7 @@
       const res = await fetchWithRetry(B.url + '?list=1&token=' + encodeURIComponent(PORTAL_CONFIG.API_TOKEN));
       const data = await res.json();
       if (!data || !data.ok || !Array.isArray(data.rows)) { el.textContent = '⚠️ No se pudo consultar los ATS'; el.className = 'ats-estado mal'; el.hidden = false; return; }
-      const abiertos = data.rows.filter(r => r.estado !== 'CERRADO');
+      const abiertos = data.rows.filter(r => r.estado !== 'CERRADO' && r.estado !== 'PROGRAMADO' && r.estado !== 'ANULADO');
       const vencidos = abiertos.filter(atsVencido);
       if (!abiertos.length) { el.hidden = true; return; }
       el.textContent = abiertos.length + (abiertos.length === 1 ? ' abierto' : ' abiertos') + (vencidos.length ? ' · ' + vencidos.length + (vencidos.length === 1 ? ' vencido' : ' vencidos') : '');

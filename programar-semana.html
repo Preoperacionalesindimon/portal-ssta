@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Programar permisos de la semana · Portal SSTA</title>
+<title>Programar ATS y permisos de la semana · Portal SSTA</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="portal-ui.css">
@@ -78,7 +78,7 @@
 <body>
 <div class="wrapper">
   <div class="header">
-    <div class="marca-titulo"><span class="marca" role="img" aria-label="INDIMON"></span><h1>Programar permisos de la semana</h1></div>
+    <div class="marca-titulo"><span class="marca" role="img" aria-label="INDIMON"></span><h1>Programar ATS y permisos de la semana</h1></div>
     <div class="header-links">
       <a href="dashboard.html">📋 Ver Tablero</a>
       <a href="index.html">← Volver al portal</a>
@@ -88,7 +88,7 @@
   <!-- PASO 1: CARGAR PDF -->
   <div class="card-panel">
     <h2>1. Cargar Notificación Semanal (PDF DP-DC-011)</h2>
-    <p class="sub">Sube el PDF de <b>Notificación semanal de actividades a SSTA</b>. El portal detecta cada actividad, los trabajos de alto riesgo, equipos y fechas de la semana para pre-diligenciar los permisos en estado <b>PROGRAMADO</b> (sin exigir todavía verificaciones de campo ni firmas).</p>
+    <p class="sub">Sube el PDF de <b>Notificación semanal de actividades a SSTA</b>. El portal detecta cada actividad, su paso a paso (para crear el <b>ATS</b> con peligros GTC 45 y controles sugeridos) y los trabajos de alto riesgo (para crear los <b>permisos</b>), todo en estado <b>PROGRAMADO</b> sin exigir todavía verificaciones de campo ni firmas.</p>
 
     <label class="dropzone" id="dropzone">
       <input type="file" id="pdfFile" accept="application/pdf,.pdf">
@@ -143,14 +143,19 @@
     </div>
   </div>
 
-  <!-- PASO 3: LISTA DE PERMISOS A PROGRAMAR -->
+  <!-- PASO 3: LISTA DE ATS Y PERMISOS A PROGRAMAR -->
   <div class="card-panel hidden" id="panelLista">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
       <div>
-        <h2 style="margin:0;">3. Revisar permisos a programar</h2>
+        <h2 style="margin:0;">3. Revisar ATS y permisos a programar</h2>
         <p class="sub" style="margin:4px 0 0;">Desmarca los que no necesites o edita cualquier campo antes de enviarlos a Google Sheets.</p>
       </div>
-      <button type="button" class="btn btn-sec" id="btnAgregarOtro">+ Otro permiso</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-sec" id="btnSelTodos" style="min-height:36px;font-size:12px;padding:0 11px;">Todos</button>
+        <button type="button" class="btn btn-sec" id="btnSelSoloAts" style="min-height:36px;font-size:12px;padding:0 11px;">Solo ATS</button>
+        <button type="button" class="btn btn-sec" id="btnSelSoloPerm" style="min-height:36px;font-size:12px;padding:0 11px;">Solo Permisos</button>
+        <button type="button" class="btn btn-sec" id="btnAgregarOtro" style="min-height:36px;font-size:12px;padding:0 11px;">+ Otro</button>
+      </div>
     </div>
     <div class="perm-list" id="permList"></div>
   </div>
@@ -166,6 +171,7 @@
 
 <script src="config.js"></script>
 <script src="common.js"></script>
+<script src="ats-catalogo.js"></script>
 <script>
 OfflineBanner.init();
 window.addEventListener('load', () => {
@@ -173,12 +179,14 @@ window.addEventListener('load', () => {
 });
 
 const TIPO_META = {
+  ats:        { nombre: 'ATS (SSTA-F-007)',      prefijo: 'ATS', color: 'var(--teal-650,#0f766e)',   icono: '🧭', archivo: 'ats.html' },
   caliente:   { nombre: 'Trabajo en Caliente',   prefijo: 'PTC', color: 'var(--rojo-510,#c8461a)',   icono: '🔥', archivo: 'permiso-trabajo-caliente.html' },
   izajes:     { nombre: 'Izajes de Cargas',      prefijo: 'PIC', color: 'var(--teal-550,#0d9488)',   icono: '🏗️', archivo: 'permiso-izajes-cargas.html' },
   alturas:    { nombre: 'Trabajo en Alturas',    prefijo: 'PTA', color: 'var(--azul-610,#1d4ed8)',   icono: '🧗', archivo: 'permiso-trabajo-alturas.html' },
   electrico:  { nombre: 'Trabajo Eléctrico',     prefijo: 'PTE', color: 'var(--ambar-410,#d97706)',  icono: '⚡', archivo: 'permiso-trabajo-electrico.html' },
   confinados: { nombre: 'Espacios Confinados',   prefijo: 'PEC', color: 'var(--morado-600,#7c3aed)', icono: '🕳️', archivo: 'permiso-espacios-confinados.html' }
 };
+const PERMISOS_SOLO = ['caliente', 'izajes', 'alturas', 'electrico', 'confinados'];
 
 const MESES = {
   enero:1, febrero:2, marzo:3, abril:4, mayo:5, junio:6,
@@ -340,16 +348,119 @@ function parsearNotificacionSemanal(rawText) {
     const loto = buscarRiesgo('Energ[íi]as peligrosas y bloqueo \\(LOTO\\)');
     const gases = buscarRiesgo('Gases y sustancias qu[íi]micas');
 
+    // Extraer la lista numerada "PASO A PASO" para pre-llenar las tareas del ATS
+    const pasos = [];
+    const mPasos = /PASO A PASO\s*\n([\s\S]*?)(?=\nOBSERVACIONES\b|\nEste documento|$)/i.exec(txt);
+    if (mPasos) {
+      const lineasPasos = mPasos[1].split('\n').map((l) => l.trim()).filter(Boolean);
+      lineasPasos.forEach((l) => {
+        const mNum = /^(\d{1,2})\.\s*(.+)$/.exec(l);
+        if (mNum) pasos.push(mNum[2].trim());
+        else if (pasos.length && !/^DP-DC-011/i.test(l)) pasos[pasos.length - 1] += ' ' + l;
+      });
+    }
+
     return {
       titulo: b.titulo, estado: b.estado, cliente, pedido, lugar, personal,
-      descripcion, observaciones, riesgos, corte, loto, gases
+      descripcion, observaciones, riesgos, corte, loto, gases, pasos
     };
   });
 
   return { rango, elaboro, actividades, avisos };
 }
 
-/* ── Construye los permisos propuestos a partir de las actividades ── */
+/* ── Generador de tareas y peligros GTC 45 para el ATS desde el catálogo ── */
+const normTxt = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const contieneClave = (t, k) => new RegExp('(^|[^a-z0-9])' + normTxt(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(normTxt(t));
+function construirAtsPayload(p) {
+  const tieneCat = typeof PELIGROS !== 'undefined' && typeof CLASES_GTC45 !== 'undefined';
+  const CLASE_MAP = {};
+  if (tieneCat) CLASES_GTC45.forEach((c) => { CLASE_MAP[c.id] = c.nombre; });
+  const PEL_MAP = {};
+  if (tieneCat) PELIGROS.forEach((x) => { PEL_MAP[x.id] = x; });
+
+  const instPeligro = (id) => {
+    const x = PEL_MAP[id];
+    if (!x) return null;
+    return {
+      id: x.id, clase: CLASE_MAP[x.clase] || x.clase, sub: x.sub, texto: x.texto, efectos: x.efectos,
+      ctrls: (x.controles || []).map(([t, j]) => ({ t, j, on: true }))
+    };
+  };
+
+  const eppSet = new Set(tieneCat ? EPP.filter((e) => e.base).map((e) => e.id) : []);
+  const emergSet = new Set(tieneCat ? EMERGENCIA.filter((e) => e.base).map((e) => e.id) : []);
+  const ambList = tieneCat ? AMBIENTAL.filter((e) => e.base).map((e) => e.id) : [];
+
+  const pasos = (p.pasosAts && p.pasosAts.length) ? p.pasosAts : [p.actividad || p.descripcion || 'Ejecución de la actividad'];
+  const tareas = pasos.map((paso, idx) => {
+    const pids = new Set();
+    if (tieneCat) {
+      PELIGROS.forEach((pel) => {
+        if ((pel.claves || []).some((k) => contieneClave(paso, k))) pids.add(pel.id);
+      });
+    }
+    const peligros = [...pids].map(instPeligro).filter(Boolean);
+    const genSet = new Set(typeof GENERALES_BASE !== 'undefined' ? GENERALES_BASE : []);
+    peligros.forEach((pi) => {
+      const ref = PEL_MAP[pi.id];
+      if (!ref) return;
+      (ref.generales || []).forEach((g) => genSet.add(g));
+      (ref.epp || []).forEach((e) => eppSet.add(e));
+      (ref.emergencia || []).forEach((e) => emergSet.add(e));
+    });
+    return {
+      uid: 't' + Date.now().toString(36) + '_' + idx,
+      titulo: paso.slice(0, 140),
+      desc: paso,
+      conds: [],
+      condOtro: '',
+      peligros,
+      generales: [...genSet],
+      generalesOtro: '',
+      responsables: ['Supervisor de obra', 'Personal SSTA', 'Personal operativo'],
+      rescate: false
+    };
+  });
+
+  const permAts = (p.permisosAts || []);
+  return {
+    v: 1,
+    cab: {
+      centro: /planta/i.test(p.sitio || '') ? ['Planta'] : [],
+      centroOtro: p.pedidoCliente || '',
+      desde: p.desdeFecha || '',
+      hasta: p.hastaFecha || '',
+      horaDesde: p.desdeHora || '07:00',
+      horaHasta: p.hastaHora || '17:00',
+      area: p.sitio || 'Planta INDIMON',
+      trabajo: p.descripcion || p.actividad || '',
+      requiere: permAts.length ? 'SI' : 'NO',
+      permisos: permAts,
+      permisoOtro: p.lotoNota ? 'Bloqueo y etiquetado (LOTO)' : '',
+      epp: [...eppSet],
+      eppDescartados: [],
+      eppOtro: '',
+      herr: [],
+      herrOtro: p.herramientas || '',
+      herrOtros: {},
+      emergencia: [...emergSet],
+      emergDescartados: [],
+      emergOtro: '',
+      ambiental: ambList,
+      ambOtro: ''
+    },
+    participantes: [],
+    tareas,
+    firmas: {
+      lider: { nombre: p.responsable || '', firma: null },
+      jefe: { nombre: '', firma: null },
+      sst: { nombre: '', firma: null }
+    }
+  };
+}
+
+/* ── Construye los ATS y permisos propuestos a partir de las actividades ── */
 function construirPermisosDesdeActividades() {
   const modo = $('modoVigencia').value;
   const desdeF = $('cfgDesdeFecha').value || hoyIso();
@@ -367,13 +478,50 @@ function construirPermisosDesdeActividades() {
     : [{ desde: desdeF, hasta: hastaF }];
 
   const lista = [];
-  actividadesBase.forEach((act) => {
-    const tiposAct = Object.keys(TIPO_META).filter((k) => !!act.riesgos[k]);
-    if (!tiposAct.length) return; // ej. Orden y Aseo sin permiso de alto riesgo
+  const MAP_PERM_ATS = { caliente: 'caliente', izajes: 'izaje', alturas: 'alturas', electrico: 'electrico', confinados: 'confinados' };
 
+  actividadesBase.forEach((act) => {
+    const tiposAct = PERMISOS_SOLO.filter((k) => !!act.riesgos[k]);
     const encabezado = [act.pedido, act.cliente].filter(Boolean).join(' · ');
     const descBase = (encabezado ? '[' + encabezado + '] ' : '') + act.titulo + (act.descripcion ? ' — ' + act.descripcion : '');
+    const herrTodas = [...new Set([
+      act.riesgos.caliente, act.corte, act.riesgos.izajes, act.riesgos.alturas, act.riesgos.electrico
+    ].filter(Boolean))].join(' · ');
 
+    // 1) ATS para CADA actividad (con su paso a paso y peligros GTC 45 sugeridos)
+    rangos.forEach((rg) => {
+      lista.push({
+        id: nextId++,
+        activo: true,
+        tipo: 'ats',
+        actividad: act.titulo,
+        descripcion: descBase,
+        sitio: act.lugar || 'Planta INDIMON',
+        herramientas: herrTodas,
+        desdeFecha: rg.desde,
+        desdeHora: desdeH,
+        hastaFecha: rg.hasta,
+        hastaHora: hastaH,
+        responsable: respDef,
+        observaciones: [
+          act.pasos.length ? act.pasos.length + ' tarea(s) del paso a paso' : '1 tarea base',
+          act.personal ? 'Personal: ' + act.personal : '',
+          act.observaciones || ''
+        ].filter(Boolean).join(' · '),
+        pedidoCliente: encabezado,
+        pasosAts: act.pasos.slice(),
+        permisosAts: tiposAct.map((t) => MAP_PERM_ATS[t]).filter(Boolean),
+        lotoNota: !!act.loto,
+        permAdicional: tiposAct.length ? 'Si' : 'No',
+        cualPermiso: tiposAct.map((t) => TIPO_META[t].nombre).join(', '),
+        alturaAprox: '',
+        estadoEnvio: null,
+        codigoGenerado: '',
+        errorEnvio: ''
+      });
+    });
+
+    // 2) Permisos de alto riesgo aplicables a esta actividad
     tiposAct.forEach((tipo) => {
       const detalleRiesgo = act.riesgos[tipo] || '';
       const otrosPermisos = tiposAct.filter((t) => t !== tipo).map((t) => TIPO_META[t].nombre);
@@ -413,7 +561,7 @@ function construirPermisosDesdeActividades() {
           permAdicional: otrosPermisos.length ? 'Si' : 'No',
           cualPermiso: otrosPermisos.join(', '),
           alturaAprox,
-          estadoEnvio: null, // null | 'run' | 'ok' | 'err'
+          estadoEnvio: null,
           codigoGenerado: '',
           errorEnvio: ''
         });
@@ -553,12 +701,12 @@ function procesarTextoCargado(texto, nombreOrigen) {
 
   construirPermisosDesdeActividades();
 
-  const sinAltoRiesgo = actividadesBase.filter((a) => !Object.keys(TIPO_META).some((k) => !!a.riesgos[k])).map((a) => a.titulo);
+  const nAts = permisosPlan.filter((x) => x.tipo === 'ats').length;
+  const nPerm = permisosPlan.length - nAts;
   const info = $('infoPdf');
   info.innerHTML = '<b>✓ ' + esc(nombreOrigen) + ' analizado:</b> ' +
-    actividadesBase.length + ' actividad(es) detectada(s) · <b>' + permisosPlan.length + ' permiso(s) de alto riesgo</b> propuestos.' +
-    (semanaMeta.texto ? '<br>Semana detectada: <b>' + esc(semanaMeta.texto) + '</b>.' : '') +
-    (sinAltoRiesgo.length ? '<br>Sin permiso de alto riesgo requerido: ' + esc(sinAltoRiesgo.join(', ')) + '.' : '');
+    actividadesBase.length + ' actividad(es) detectada(s) · <b>' + nAts + ' ATS</b> (con tareas y peligros GTC 45 sugeridos) y <b>' + nPerm + ' permiso(s) de alto riesgo</b> propuestos.' +
+    (semanaMeta.texto ? '<br>Semana detectada: <b>' + esc(semanaMeta.texto) + '</b>.' : '');
   info.classList.remove('hidden');
 
   const warn = $('warnPdf');
@@ -594,30 +742,40 @@ async function programarTodos() {
     renderPermisos();
 
     const code = generarCodigo(M.prefijo);
-    const payload = {
-      permitCode: code,
-      status: 'PROGRAMADO',
-      formVersion: 1,
-      createdAt: new Date().toISOString(),
-      semana: semanaMeta.texto || '',
-      descripcion: p.descripcion,
-      sitio: p.sitio,
-      herramientas: p.herramientas,
-      desdeFecha: p.desdeFecha,
-      desdeHora: p.desdeHora,
-      hastaFecha: p.hastaFecha,
-      hastaHora: p.hastaHora,
-      responsableTrabajo: p.responsable,
-      responsable: p.responsable,
-      observaciones: p.observaciones,
-      permAdicional: p.permAdicional || 'No',
-      cualPermiso: p.cualPermiso || '',
-      responsablesSigs: [],
-      ejecutantes: [],
-      firstSave: true,
-      opId: code + '-PROG-' + Date.now() + '-' + Math.random().toString(36).slice(2),
-      token: PORTAL_CONFIG.API_TOKEN
-    };
+    const payload = p.tipo === 'ats'
+      ? {
+          token: PORTAL_CONFIG.API_TOKEN,
+          opId: code + '-PROG-' + Date.now() + '-' + Math.random().toString(36).slice(2),
+          code: code,
+          versionBase: 0,
+          force: false,
+          estado: 'PROGRAMADO',
+          ats: construirAtsPayload(p)
+        }
+      : {
+          permitCode: code,
+          status: 'PROGRAMADO',
+          formVersion: 1,
+          createdAt: new Date().toISOString(),
+          semana: semanaMeta.texto || '',
+          descripcion: p.descripcion,
+          sitio: p.sitio,
+          herramientas: p.herramientas,
+          desdeFecha: p.desdeFecha,
+          desdeHora: p.desdeHora,
+          hastaFecha: p.hastaFecha,
+          hastaHora: p.hastaHora,
+          responsableTrabajo: p.responsable,
+          responsable: p.responsable,
+          observaciones: p.observaciones,
+          permAdicional: p.permAdicional || 'No',
+          cualPermiso: p.cualPermiso || '',
+          responsablesSigs: [],
+          ejecutantes: [],
+          firstSave: true,
+          opId: code + '-PROG-' + Date.now() + '-' + Math.random().toString(36).slice(2),
+          token: PORTAL_CONFIG.API_TOKEN
+        };
     if (p.tipo === 'alturas' && p.alturaAprox) payload.alturaAprox = p.alturaAprox;
 
     try {
@@ -629,7 +787,7 @@ async function programarTodos() {
       const data = await res.json();
       if (data && data.ok) {
         p.estadoEnvio = 'ok';
-        p.codigoGenerado = data.permitCode || code;
+        p.codigoGenerado = data.permitCode || data.code || code;
         okCount++;
       } else {
         p.estadoEnvio = 'err';
@@ -698,6 +856,9 @@ function agregarPermisoManual() {
 }
 $('btnAgregarManual').addEventListener('click', agregarPermisoManual);
 $('btnAgregarOtro').addEventListener('click', agregarPermisoManual);
+$('btnSelTodos').addEventListener('click', () => { permisosPlan.forEach((p) => { if (p.estadoEnvio !== 'ok') p.activo = true; }); renderPermisos(); });
+$('btnSelSoloAts').addEventListener('click', () => { permisosPlan.forEach((p) => { if (p.estadoEnvio !== 'ok') p.activo = p.tipo === 'ats'; }); renderPermisos(); });
+$('btnSelSoloPerm').addEventListener('click', () => { permisosPlan.forEach((p) => { if (p.estadoEnvio !== 'ok') p.activo = p.tipo !== 'ats'; }); renderPermisos(); });
 
 $('modoVigencia').addEventListener('change', () => {
   const diario = $('modoVigencia').value === 'diario';

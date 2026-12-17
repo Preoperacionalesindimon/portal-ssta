@@ -219,6 +219,9 @@
   .cerrado-info{background:var(--gris-90);border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.5;margin-bottom:12px;color:var(--pizarra-800);}
   /* ATS cerrado abierto en el editor: solo consulta e impresión. */
   #bannerCerrado{display:none;margin-top:14px;}
+  .programado-info{display:none;background:var(--pizarra-60,#eff6ff);border:1.5px solid var(--azul-200,#93c5fd);color:var(--azul-700,#1d4ed8);border-radius:10px;padding:12px 14px;margin-top:14px;margin-bottom:12px;font-size:13px;line-height:1.5;}
+  body.ats-programado .programado-info{display:block;}
+  .etiqueta-estado.programado{background:rgba(37,99,235,.14);color:var(--azul-700,#1d4ed8);}
   body.ats-cerrado #bannerCerrado{display:block;}
   body.ats-cerrado #btnGuardarServidor, body.ats-cerrado #btnModoAgregar, body.ats-cerrado #btnCerrarEste{display:none !important;}
   body.modo-agregar #bannerCerrado{display:none !important;}
@@ -339,7 +342,9 @@
         <div class="en-curso" id="menuEnCurso" hidden></div>
         <button type="button" class="btn" id="menuContinuar" hidden>Continuar el ATS en curso</button>
         <button type="button" class="btn" id="menuNuevo">Empezar ATS nuevo</button>
+        <button type="button" class="btn sec" id="menuProgramados">📅 Ver ATS programados</button>
         <button type="button" class="btn sec" id="menuAbrirGuardado">📁 Abrir uno guardado o una plantilla</button>
+        <div id="menuListaProgramados" class="lista-menu"></div>
       </div>
       <div class="opcion" id="opCerrar">
         <div class="ico">✅</div>
@@ -371,6 +376,7 @@
   </div>
   <div class="wrap">
     <div class="cerrado-info" id="bannerCerrado"></div>
+    <div class="programado-info" id="bannerProgramado"></div>
     <div class="section" id="secCerrar">
       <div class="section-title">Cerrar ATS</div>
       <div class="section-body">
@@ -527,6 +533,8 @@
   <div class="in">
     <span class="estado" id="estadoGuardado">Borrador guardado en este dispositivo.</span>
     <button type="button" class="btn sec" id="btnPlantillas">📁 Abrir</button>
+    <button type="button" class="btn sec" id="btnAnularProgramado" hidden>Anular programado</button>
+    <button type="button" class="btn sec" id="btnGuardarProgramado">📅 Programar</button>
     <button type="button" class="btn sec" id="btnGuardarServidor">☁️ Guardar</button>
     <button type="button" class="btn" id="btnVistaPrevia">Ver formato e imprimir</button>
     <button type="button" class="btn sec" id="btnSalirAgregar">Salir</button>
@@ -703,12 +711,21 @@ function guardar(opts) {
 function actualizarEstado() {
   // El botón para agregar gente que llega después depende de que el ATS ya
   // esté en el servidor: se actualiza aquí, que es lo que corre al guardar.
-  $('btnModoAgregar').hidden = !(ats.code && urlAts());
-  $('btnCerrarEste').hidden = !(ats.code && urlAts());
-  // Un ATS cerrado se puede consultar e imprimir, pero ya no se sube.
+  const programado = ats.estado === 'PROGRAMADO';
   const cerrado = ats.estado === 'CERRADO';
+  $('btnModoAgregar').hidden = !(ats.code && urlAts() && !programado);
+  $('btnCerrarEste').hidden = !(ats.code && urlAts() && !programado);
+  // Un ATS cerrado se puede consultar e imprimir, pero ya no se sube.
   document.body.classList.toggle('ats-cerrado', cerrado);
+  document.body.classList.toggle('ats-programado', programado);
   $('bannerCerrado').innerHTML = cerrado ? textoCierre(ats) + '<br>Queda solo para consulta e impresión: los cambios que hagas aquí no se suben.' : '';
+  $('bannerProgramado').innerHTML = programado ? '<b>📅 ATS programado (adelantado)</b> — revisa tareas y controles, recoge las firmas en campo y toca <b>«✓ Habilitar ATS»</b> para abrirlo.' : '';
+  if ($('btnGuardarProgramado')) {
+    $('btnGuardarProgramado').hidden = !(urlAts() && (!ats.code || programado) && !cerrado);
+    $('btnGuardarProgramado').textContent = programado ? '📅 Guardar cambios' : '📅 Programar';
+  }
+  if ($('btnAnularProgramado')) $('btnAnularProgramado').hidden = !(urlAts() && ats.code && programado);
+  if ($('btnGuardarServidor')) $('btnGuardarServidor').textContent = programado ? '✓ Habilitar ATS' : '☁️ Guardar';
   const el = $('estadoGuardado');
   el.classList.remove('sucio', 'subido');
   const hora = (d) => new Date(d).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
@@ -716,6 +733,7 @@ function actualizarEstado() {
   if (!urlAts()) { el.textContent = 'Borrador guardado en este dispositivo' + resp + '.'; return; }
   if (!ats.code) { el.textContent = 'Guardado solo en este dispositivo' + resp + ': todavía no se ha subido.'; return; }
   if (cerrado) { el.textContent = '🔒 ' + ats.code + ' cerrado · solo consulta e impresión'; return; }
+  if (programado) { el.textContent = '📅 ' + ats.code + ' programado (v' + ats.version + ') · pendiente de habilitar en campo'; el.classList.add('subido'); return; }
   if (ats.sucio) { el.textContent = ats.code + ' · hay cambios sin subir al servidor' + (resp ? ' · respaldo en este equipo' + resp : ''); el.classList.add('sucio'); return; }
   el.textContent = '✓ ' + ats.code + ' guardado en el servidor (versión ' + ats.version + (ats.subidoEn ? ', ' + hora(ats.subidoEn) : '') + ')';
   el.classList.add('subido');
@@ -2032,19 +2050,22 @@ function resumenLocal() {
     firmasFinales: ['lider', 'jefe', 'sst'].filter((k) => firmado(ats.firmas[k].firma)).length
   };
 }
-async function guardarEnServidor(force) {
+async function guardarEnServidor(force, estadoObjetivo) {
   const url = urlAts();
   if (!url) {
     panel('<h3>El ATS todavía no tiene servidor</h3><p class="ayuda">Falta pegar la URL del Apps Script del ATS en <b>config.js</b> (BACKENDS.ats.url). Mientras tanto el ATS queda guardado en este dispositivo y se puede imprimir o guardar en PDF.</p><div class="acciones-tareas"><button type="button" class="btn" data-cerrar>Entendido</button></div>');
     return;
   }
+  const quiereProg = estadoObjetivo === 'PROGRAMADO';
   guardarYa(); // trae las firmas recién hechas al estado
   if (!ats.code) ats.code = generarCodigo();
   const body = { token: PORTAL_CONFIG.API_TOKEN, opId: 'ats-' + Date.now() + '-' + Math.random().toString(36).slice(2),
-                 code: ats.code, versionBase: ats.version || 0, force: !!force, ats: paraSubir() };
+                 code: ats.code, versionBase: ats.version || 0, force: !!force,
+                 estado: quiereProg ? 'PROGRAMADO' : 'ABIERTO', ats: paraSubir() };
   const local = resumenLocal();
-  const btn = $('btnGuardarServidor');
-  btn.disabled = true; btn.textContent = 'Guardando…';
+  const btn = quiereProg ? $('btnGuardarProgramado') : $('btnGuardarServidor');
+  const txtOrig = btn.textContent;
+  btn.disabled = true; btn.textContent = quiereProg ? 'Programando…' : 'Guardando…';
   try {
     let res;
     try {
@@ -2063,7 +2084,7 @@ async function guardarEnServidor(force) {
       $('btnTraerServidor').addEventListener('click', () => { cerrarPanel(); cargarDesdeServidor(ats.code, true); });
       $('btnSobrescribir').addEventListener('click', () => {
         if (!confirm('¿Seguro? Se reemplaza la versión ' + r.versionServidor + ' del servidor con la de este dispositivo.')) return;
-        cerrarPanel(); guardarEnServidor(true);
+        cerrarPanel(); guardarEnServidor(true, estadoObjetivo);
       });
       return;
     }
@@ -2073,12 +2094,22 @@ async function guardarEnServidor(force) {
       return;
     }
     if (!r.ok) { panel('<div class="verif mal"><b>No se pudo guardar.</b><br>' + esc(r.error || 'Error sin detalle') + '</div><p class="ayuda">El ATS sigue guardado en este dispositivo.</p><div class="acciones-tareas"><button type="button" class="btn" data-cerrar>Cerrar</button></div>'); return; }
-    ats.code = r.code; ats.version = r.version; ats.subidoEn = new Date().toISOString(); ats.sucio = false;
+    ats.code = r.code; ats.version = r.version; ats.estado = r.estado || (quiereProg ? 'PROGRAMADO' : 'ABIERTO');
+    ats.subidoEn = new Date().toISOString(); ats.sucio = false;
+    cacheLista = null;
     DraftStore.save(CLAVE_BORRADOR, ats);
     actualizarEstado();
-    await verificarGuardado(local);
+    if (ats.estado === 'PROGRAMADO') {
+      panel('<div class="verif bien"><b>📅 ATS guardado como PROGRAMADO</b><br>' + esc(ats.code) + ' · versión ' + ats.version + '</div>' +
+        '<p class="ayuda">Ya aparece en <b>Tablero → Programados</b> y en el menú del ATS. El día de la actividad ábrelo, recoge las firmas en campo y toca <b>«✓ Habilitar ATS»</b>.</p>' +
+        '<div class="acciones-tareas"><a href="dashboard.html" class="btn sec" style="text-decoration:none;">Ver en Tablero</a><button type="button" class="btn" data-cerrar>Listo</button></div>');
+    } else {
+      await verificarGuardado(local);
+    }
   } finally {
-    btn.disabled = false; btn.textContent = '☁️ Guardar';
+    btn.disabled = false;
+    btn.textContent = txtOrig;
+    actualizarEstado();
   }
 }
 /* Después de guardar se vuelve a leer del servidor y se compara con lo que hay
@@ -2138,7 +2169,33 @@ async function cargarDesdeServidor(code, sinPreguntar) {
     alert('No se pudo abrir ' + code + '. ' + motivoFallaSrv(e));
   }
 }
-$('btnGuardarServidor').addEventListener('click', () => guardarEnServidor(false));
+$('btnGuardarServidor').addEventListener('click', () => guardarEnServidor(false, 'ABIERTO'));
+$('btnGuardarProgramado').addEventListener('click', () => guardarEnServidor(false, 'PROGRAMADO'));
+$('btnAnularProgramado').addEventListener('click', async () => {
+  if (!ats.code || ats.estado !== 'PROGRAMADO') return;
+  if (!confirm('¿Anular este ATS programado (' + ats.code + ')?\n\nDejará de aparecer en la lista de programados. Queda registro en la bitácora.')) return;
+  const btn = $('btnAnularProgramado');
+  btn.disabled = true;
+  try {
+    const res = await fetchWithRetry(urlAts(), {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'anularProgramado', token: PORTAL_CONFIG.API_TOKEN, code: ats.code, opId: 'ats-anul-' + Date.now() })
+    });
+    const r = await res.json();
+    if (r && r.ok) {
+      cacheLista = null;
+      ats = nuevoAts(); DraftStore.clear(CLAVE_BORRADOR);
+      alert('ATS programado anulado.');
+      irAlMenu();
+    } else {
+      alert('No se pudo anular: ' + ((r && r.error) || 'verifica tu conexión.'));
+    }
+  } catch (e) {
+    alert('No se pudo anular: sin conexión.');
+  } finally {
+    btn.disabled = false;
+  }
+});
 window.addEventListener('outbox-enviado', (e) => {
   const b = e.detail && e.detail.body;
   if (b && b.action === 'agregarParticipantes') { toast('Se agregaron ' + (b.participantes || []).length + ' persona(s) a ' + b.code + '.'); return; }
@@ -2581,11 +2638,13 @@ async function listaServidor(forzar) {
 const f10 = (x) => (x ? String(x).slice(0, 10) : '');
 function filaLista(x, botones) {
   const cerrado = x.estado === 'CERRADO';
-  return '<div class="pl-item" data-revisar="' + esc(x.code) + '"><span><b>' + esc(x.code) + '</b><span class="etiqueta-estado ' + (cerrado ? 'cerrado">CERRADO' : 'abierto">ABIERTO') + '</span>' +
-    (atsVencido(x) ? '<span class="etiqueta-estado vencido">VENCIDO</span>' : '') +
+  const prog = x.estado === 'PROGRAMADO';
+  const etq = cerrado ? 'cerrado">CERRADO' : (prog ? 'programado">PROGRAMADO' : 'abierto">ABIERTO');
+  return '<div class="pl-item" data-revisar="' + esc(x.code) + '"><span><b>' + esc(x.code) + '</b><span class="etiqueta-estado ' + etq + '</span>' +
+    (!prog && atsVencido(x) ? '<span class="etiqueta-estado vencido">VENCIDO</span>' : '') +
     '<small><br>' + esc(fechaCO(f10(x.fechaDesde))) + (x.fechaHasta ? ' al ' + esc(fechaCO(f10(x.fechaHasta))) : '') + ' · ' + esc([x.centroCostos, x.area].filter(Boolean).join(' · ')) + '<br>' +
     esc(x.trabajo || '') + '<br>' + x.participantes + ' participantes (' + x.firmasParticipantes + ' firmados)' +
-    (cerrado ? '<br>Cerrado: ' + esc(x.motivoCierre || '') + (x.cerradoPor ? ' · ' + esc(x.cerradoPor) : '') : '') + '</small><span class="toca">👁 Toca para revisarlo</span></span>' +
+    (cerrado ? '<br>Cerrado: ' + esc(x.motivoCierre || '') + (x.cerradoPor ? ' · ' + esc(x.cerradoPor) : '') : '') + '</small><span class="toca">' + (prog ? '📅 Toca para abrir y habilitar' : '👁 Toca para revisarlo') + '</span></span>' +
     '<span style="display:flex;flex-direction:column;gap:6px;">' + botones + '</span></div>';
 }
 async function pintarLista(cont, filtro, botones, vacio, conBuscador) {
@@ -2606,6 +2665,7 @@ async function pintarLista(cont, filtro, botones, vacio, conBuscador) {
       const code = b.dataset.code;
       if (b.dataset.accion === 'cerrar' || b.dataset.accion === 'ver') entrarModoCerrar(code, 'menu');
       else if (b.dataset.accion === 'personal') entrarModoAgregar(code, 'menu');
+      else if (b.dataset.accion === 'habilitar') cargarDesdeServidor(code, false);
     }));
     tarjetasRevisables(lista, 'menu');
   };
@@ -2621,12 +2681,14 @@ $('menuBuscarCerrar').addEventListener('click', () => { const c = $('menuCodCerr
 $('menuBuscarAgregar').addEventListener('click', () => { const c = $('menuCodAgregar').value.trim(); if (!c) { $('menuCodAgregar').focus(); return; } entrarModoAgregar(c, 'menu'); });
 $('menuCodCerrar').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('menuBuscarCerrar').click(); });
 $('menuCodAgregar').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('menuBuscarAgregar').click(); });
-$('menuAbiertosCerrar').addEventListener('click', () => pintarLista($('menuListaCerrar'), (x) => x.estado !== 'CERRADO',
+$('menuAbiertosCerrar').addEventListener('click', () => pintarLista($('menuListaCerrar'), (x) => x.estado !== 'CERRADO' && x.estado !== 'PROGRAMADO',
   (x) => botonLista('cerrar', x.code, 'Cerrar'), 'No hay ATS abiertos.', true));
 $('menuHistorial').addEventListener('click', () => pintarLista($('menuListaCerrar'), (x) => x.estado === 'CERRADO',
   (x) => botonLista('ver', x.code, 'Ver'), 'Todavía no hay ATS cerrados.', true));
-$('menuAbiertosAgregar').addEventListener('click', () => pintarLista($('menuListaAgregar'), (x) => x.estado !== 'CERRADO',
+$('menuAbiertosAgregar').addEventListener('click', () => pintarLista($('menuListaAgregar'), (x) => x.estado !== 'CERRADO' && x.estado !== 'PROGRAMADO',
   (x) => botonLista('personal', x.code, '+ Personal'), 'No hay ATS abiertos.', true));
+$('menuProgramados').addEventListener('click', () => pintarLista($('menuListaProgramados'), (x) => x.estado === 'PROGRAMADO',
+  (x) => botonLista('habilitar', x.code, 'Abrir / habilitar'), 'No hay ATS programados todavía. Puedes adelantarlos desde «Programar permisos de la semana» o tocando «📅 Programar».', true));
 $('btnIrMenu').addEventListener('click', irAlMenu);
 
 /* ================= PANEL / PLANTILLAS ================= */

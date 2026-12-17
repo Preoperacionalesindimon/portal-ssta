@@ -1333,8 +1333,16 @@ grupo('Permisos programados y programación semanal (DP-DC-011)', () => {
      /id="tabProgramados"/.test(dash) && /programar-semana\.html/.test(dash));
   ok('programar-semana.html parsea DP-DC-011, está en caché y enlazado desde el inicio',
      /function parsearNotificacionSemanal/.test(prog) &&
+     /function construirAtsPayload/.test(prog) &&
      sw.includes("'./programar-semana.html'") &&
      idx.includes('href="programar-semana.html"'));
+  const atsGs = leer('backends/backend-ats.gs');
+  const atsHtml = leer('ats.html');
+  ok('ATS soporta estado PROGRAMADO en backend y pantalla (programar, listar, habilitar, anular)',
+     /quiereProgramado = estadoPedido === 'PROGRAMADO'/.test(atsGs) &&
+     /function anularProgramado_/.test(atsGs) &&
+     /id="menuProgramados"/.test(atsHtml) &&
+     /id="btnGuardarProgramado"/.test(atsHtml));
 });
 
 

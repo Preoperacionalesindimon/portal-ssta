@@ -310,23 +310,27 @@ let eppCargado = false;
    abierto días después de su fecha no se veía en ningún lado. */
 async function cargarAts(){
   const B = PORTAL_CONFIG.BACKENDS.ats;
-  const out = { abiertos: [], cerrados: [], fallo: null };
+  const out = { abiertos: [], programados: [], cerrados: [], fallo: null };
   if(!B || !B.url || B.url.indexOf('http') !== 0) return out;
   try{
     const res = await fetchWithRetry(B.url + '?list=1&token=' + encodeURIComponent(PORTAL_CONFIG.API_TOKEN));
     const data = await res.json();
     if(!data || !data.ok || !Array.isArray(data.rows)){ out.fallo = { nombre:'ATS', motivo:'respondió con error: ' + ((data && data.error) || 'sin detalle') }; return out; }
     data.rows.forEach(r=>{
+      if(r.estado === 'ANULADO') return;
       const fin = atsVence(r);
       const item = {
         tipo: 'ATS', archivo: 'ats.html', icono: 'ats', esAts: true,
         code: r.code || '—', responsable: r.lider || '',
         area: [r.centroCostos, r.area].filter(Boolean).join(' · '), trabajo: r.trabajo || '',
+        desdeFecha: r.fechaDesde ? String(r.fechaDesde).slice(0,10) : '', desdeHora: '',
         hastaFecha: fin ? String(r.fechaHasta || r.fechaDesde).slice(0,10) : '', hastaHora: '23:59',
         fechaApertura: r.fechaDesde || r.updatedAt || null,
         fechaCierre: r.estado === 'CERRADO' ? (r.cerradoEn || r.updatedAt || null) : null
       };
-      (r.estado === 'CERRADO' ? out.cerrados : out.abiertos).push(item);
+      if(r.estado === 'CERRADO') out.cerrados.push(item);
+      else if(r.estado === 'PROGRAMADO') out.programados.push(item);
+      else out.abiertos.push(item);
     });
   }catch(err){
     out.fallo = { nombre:'ATS', motivo: (err && err.name === 'SyntaxError') ? 'respondió con una página en vez de datos (revisa el Apps Script del ATS)' : 'no respondió (sin señal o servidor caído)' };
@@ -391,7 +395,7 @@ async function cargar(){
       });
   });
   const rAts = await pAts;
-  rAts.abiertos.forEach(x=>nAbiertos.push(x)); rAts.cerrados.forEach(x=>nCerrados.push(x));
+  rAts.abiertos.forEach(x=>nAbiertos.push(x)); rAts.programados.forEach(x=>nProgramados.push(x)); rAts.cerrados.forEach(x=>nCerrados.push(x));
   if(rAts.fallo) nFallidos.push(rAts.fallo);
   abiertos = nAbiertos; programados = nProgramados; cerrados = nCerrados; fallidos = nFallidos;
   ultimaConsulta = new Date();
