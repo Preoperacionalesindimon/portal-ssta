@@ -548,55 +548,72 @@ function construirPermisosDesdeActividades() {
     });
   }
 
-  // 2) Permisos de alto riesgo aplicables a cada actividad
-  actividadesBase.forEach((act) => {
-    const tiposAct = PERMISOS_SOLO.filter((k) => !!act.riesgos[k]);
-    const encabezado = [act.pedido, act.cliente].filter(Boolean).join(' · ');
-    const descBase = (encabezado ? '[' + encabezado + '] ' : '') + act.titulo + (act.descripcion ? ' — ' + act.descripcion : '');
+  // 2) UN SOLO permiso consolidado por cada tipo de alto riesgo presente en el PDF
+  PERMISOS_SOLO.forEach((tipo) => {
+    const actsDelTipo = actividadesBase.filter((act) => !!act.riesgos[tipo]);
+    if (!actsDelTipo.length) return;
 
-    tiposAct.forEach((tipo) => {
+    const sitiosSet = new Set();
+    const herrSet = new Set();
+    const otrosSet = new Set();
+    const obsSet = new Set();
+    const alturasSet = new Set();
+
+    if (semanaMeta.texto) obsSet.add('Programación semanal: ' + semanaMeta.texto);
+
+    const descs = actsDelTipo.map((act, i) => {
+      const enc = [act.pedido, act.cliente].filter(Boolean).join(' · ');
+      if (act.lugar) sitiosSet.add(act.lugar);
+
       const detalleRiesgo = act.riesgos[tipo] || '';
-      const otrosPermisos = tiposAct.filter((t) => t !== tipo).map((t) => TIPO_META[t].nombre);
-      if (act.loto && tipo !== 'electrico') otrosPermisos.push('Bloqueo y etiquetado (LOTO)');
+      if (detalleRiesgo) herrSet.add(detalleRiesgo);
+      if (tipo === 'caliente' && act.corte) herrSet.add(act.corte);
 
-      let herramientas = detalleRiesgo;
-      if (tipo === 'caliente' && act.corte) herramientas = [detalleRiesgo, act.corte].filter(Boolean).join(', ');
+      PERMISOS_SOLO.forEach((otro) => {
+        if (otro !== tipo && act.riesgos[otro]) otrosSet.add(TIPO_META[otro].nombre);
+      });
+      if (act.loto && tipo !== 'electrico') otrosSet.add('Bloqueo y etiquetado (LOTO)');
 
-      const obsPartes = [];
-      if (semanaMeta.texto) obsPartes.push('Programación semanal: ' + semanaMeta.texto);
-      if (act.personal) obsPartes.push('Personal notificado: ' + act.personal);
-      if (act.loto && (tipo === 'electrico' || tipo === 'caliente')) obsPartes.push('LOTO: ' + act.loto);
-      if (act.gases && (tipo === 'caliente' || tipo === 'confinados')) obsPartes.push('Gases/químicos: ' + act.gases);
-      if (act.observaciones) obsPartes.push(act.observaciones);
+      if (act.personal) obsSet.add('Personal (' + act.titulo + '): ' + act.personal);
+      if (act.loto && (tipo === 'electrico' || tipo === 'caliente')) obsSet.add('LOTO (' + act.titulo + '): ' + act.loto);
+      if (act.gases && (tipo === 'caliente' || tipo === 'confinados')) obsSet.add('Gases/químicos (' + act.titulo + '): ' + act.gases);
+      if (act.observaciones) obsSet.add(act.titulo + ': ' + act.observaciones);
 
-      let alturaAprox = '';
       if (tipo === 'alturas') {
         const mAlt = /altura aprox\.?:\s*([^\n·]+)/i.exec(detalleRiesgo);
-        if (mAlt) alturaAprox = mAlt[1].trim();
+        if (mAlt) alturasSet.add(mAlt[1].trim());
       }
 
-      rangos.forEach((rg) => {
-        lista.push({
-          id: nextId++,
-          activo: true,
-          tipo,
-          actividad: act.titulo,
-          descripcion: descBase,
-          sitio: act.lugar || 'Planta INDIMON',
-          herramientas,
-          desdeFecha: rg.desde,
-          desdeHora: desdeH,
-          hastaFecha: rg.hasta,
-          hastaHora: hastaH,
-          responsable: respDef,
-          observaciones: obsPartes.join(' · '),
-          permAdicional: otrosPermisos.length ? 'Si' : 'No',
-          cualPermiso: otrosPermisos.join(', '),
-          alturaAprox,
-          estadoEnvio: null,
-          codigoGenerado: '',
-          errorEnvio: ''
-        });
+      const linea = (enc ? '[' + enc + '] ' : '') + act.titulo + (act.descripcion ? ' — ' + act.descripcion : '');
+      return actsDelTipo.length > 1 ? (i + 1) + ') ' + linea : linea;
+    });
+
+    const otrosPermisos = [...otrosSet];
+    const tituloGrupo = actsDelTipo.length === 1
+      ? actsDelTipo[0].titulo
+      : TIPO_META[tipo].nombre + ' (' + actsDelTipo.length + ' actividades)';
+
+    rangos.forEach((rg) => {
+      lista.push({
+        id: nextId++,
+        activo: true,
+        tipo,
+        actividad: tituloGrupo,
+        descripcion: descs.join('\n'),
+        sitio: [...sitiosSet].join(', ') || 'Planta INDIMON',
+        herramientas: [...herrSet].join(' · '),
+        desdeFecha: rg.desde,
+        desdeHora: desdeH,
+        hastaFecha: rg.hasta,
+        hastaHora: hastaH,
+        responsable: respDef,
+        observaciones: [...obsSet].join(' · '),
+        permAdicional: otrosPermisos.length ? 'Si' : 'No',
+        cualPermiso: otrosPermisos.join(', '),
+        alturaAprox: [...alturasSet].join(', '),
+        estadoEnvio: null,
+        codigoGenerado: '',
+        errorEnvio: ''
       });
     });
   });
