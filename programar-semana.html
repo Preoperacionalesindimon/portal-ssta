@@ -392,8 +392,10 @@ function construirAtsPayload(p) {
   const emergSet = new Set(tieneCat ? EMERGENCIA.filter((e) => e.base).map((e) => e.id) : []);
   const ambList = tieneCat ? AMBIENTAL.filter((e) => e.base).map((e) => e.id) : [];
 
-  const pasos = (p.pasosAts && p.pasosAts.length) ? p.pasosAts : [p.actividad || p.descripcion || 'Ejecución de la actividad'];
-  const tareas = pasos.map((paso, idx) => {
+  const pasos = (p.pasosAts && p.pasosAts.length) ? p.pasosAts : [{ texto: p.actividad || p.descripcion || 'Ejecución de la actividad', actividades: [] }];
+  const tareas = pasos.map((item, idx) => {
+    const paso = typeof item === 'string' ? item : (item.texto || '');
+    const acts = (typeof item === 'object' && Array.isArray(item.actividades) && item.actividades.length) ? item.actividades : [];
     const pids = new Set();
     if (tieneCat) {
       PELIGROS.forEach((pel) => {
@@ -412,7 +414,7 @@ function construirAtsPayload(p) {
     return {
       uid: 't' + Date.now().toString(36) + '_' + idx,
       titulo: paso.slice(0, 140),
-      desc: paso,
+      desc: acts.length ? paso + ' (Aplica a: ' + acts.join(', ') + ')' : paso,
       conds: [],
       condOtro: '',
       peligros,
@@ -480,48 +482,78 @@ function construirPermisosDesdeActividades() {
   const lista = [];
   const MAP_PERM_ATS = { caliente: 'caliente', izajes: 'izaje', alturas: 'alturas', electrico: 'electrico', confinados: 'confinados' };
 
-  actividadesBase.forEach((act) => {
-    const tiposAct = PERMISOS_SOLO.filter((k) => !!act.riesgos[k]);
-    const encabezado = [act.pedido, act.cliente].filter(Boolean).join(' · ');
-    const descBase = (encabezado ? '[' + encabezado + '] ' : '') + act.titulo + (act.descripcion ? ' — ' + act.descripcion : '');
-    const herrTodas = [...new Set([
-      act.riesgos.caliente, act.corte, act.riesgos.izajes, act.riesgos.alturas, act.riesgos.electrico
-    ].filter(Boolean))].join(' · ');
+  // 1) UN SOLO ATS consolidado con TODAS las actividades del PDF (tareas deduplicadas sin perder a qué actividad aplica cada paso)
+  if (actividadesBase.length) {
+    const pasosUnicos = [];
+    const indicePaso = {};
+    const permisosSet = new Set();
+    const herrSet = new Set();
+    const pedidosSet = new Set();
+    const sitiosSet = new Set();
+    let hayLoto = false;
 
-    // 1) ATS para CADA actividad (con su paso a paso y peligros GTC 45 sugeridos)
+    const resumenActs = actividadesBase.map((act, i) => {
+      const enc = [act.pedido, act.cliente].filter(Boolean).join(' · ');
+      if (enc) pedidosSet.add(enc);
+      if (act.lugar) sitiosSet.add(act.lugar);
+      if (act.loto) hayLoto = true;
+      PERMISOS_SOLO.forEach((k) => { if (act.riesgos[k]) permisosSet.add(k); });
+      [act.riesgos.caliente, act.corte, act.riesgos.izajes, act.riesgos.alturas, act.riesgos.electrico]
+        .filter(Boolean).forEach((h) => herrSet.add(h));
+      const pasosDeAct = act.pasos.length ? act.pasos : [act.titulo + (act.descripcion ? ' — ' + act.descripcion : '')];
+      pasosDeAct.forEach((paso) => {
+        const clave = normTxt(paso).replace(/\s+/g, ' ').trim();
+        if (!clave) return;
+        if (indicePaso[clave] === undefined) {
+          indicePaso[clave] = pasosUnicos.length;
+          pasosUnicos.push({ texto: paso, actividades: [act.titulo] });
+        } else {
+          const entry = pasosUnicos[indicePaso[clave]];
+          if (entry.actividades.indexOf(act.titulo) === -1) entry.actividades.push(act.titulo);
+        }
+      });
+      return (i + 1) + ') ' + act.titulo + (act.pedido ? ' (' + act.pedido + ')' : '');
+    });
+
+    const tiposGlobales = [...permisosSet];
+    const sitioAts = [...sitiosSet].join(', ') || 'Planta INDIMON';
+    const descAts = 'Actividades programadas' + (semanaMeta.texto ? ' (' + semanaMeta.texto + ')' : '') + ': ' + resumenActs.join('; ');
+
     rangos.forEach((rg) => {
       lista.push({
         id: nextId++,
         activo: true,
         tipo: 'ats',
-        actividad: act.titulo,
-        descripcion: descBase,
-        sitio: act.lugar || 'Planta INDIMON',
-        herramientas: herrTodas,
+        actividad: 'ATS Consolidado (' + actividadesBase.length + ' actividades)',
+        descripcion: descAts,
+        sitio: sitioAts,
+        herramientas: [...herrSet].join(' · '),
         desdeFecha: rg.desde,
         desdeHora: desdeH,
         hastaFecha: rg.hasta,
         hastaHora: hastaH,
         responsable: respDef,
-        observaciones: [
-          act.pasos.length ? act.pasos.length + ' tarea(s) del paso a paso' : '1 tarea base',
-          act.personal ? 'Personal: ' + act.personal : '',
-          act.observaciones || ''
-        ].filter(Boolean).join(' · '),
-        pedidoCliente: encabezado,
-        pasosAts: act.pasos.slice(),
-        permisosAts: tiposAct.map((t) => MAP_PERM_ATS[t]).filter(Boolean),
-        lotoNota: !!act.loto,
-        permAdicional: tiposAct.length ? 'Si' : 'No',
-        cualPermiso: tiposAct.map((t) => TIPO_META[t].nombre).join(', '),
+        observaciones: pasosUnicos.length + ' tarea(s) únicas consolidadas de las ' + actividadesBase.length + ' actividades del PDF DP-DC-011.',
+        pedidoCliente: [...pedidosSet].join('; '),
+        pasosAts: pasosUnicos.map((x) => ({ texto: x.texto, actividades: x.actividades.slice() })),
+        permisosAts: tiposGlobales.map((t) => MAP_PERM_ATS[t]).filter(Boolean),
+        lotoNota: hayLoto,
+        permAdicional: tiposGlobales.length ? 'Si' : 'No',
+        cualPermiso: tiposGlobales.map((t) => TIPO_META[t].nombre).join(', '),
         alturaAprox: '',
         estadoEnvio: null,
         codigoGenerado: '',
         errorEnvio: ''
       });
     });
+  }
 
-    // 2) Permisos de alto riesgo aplicables a esta actividad
+  // 2) Permisos de alto riesgo aplicables a cada actividad
+  actividadesBase.forEach((act) => {
+    const tiposAct = PERMISOS_SOLO.filter((k) => !!act.riesgos[k]);
+    const encabezado = [act.pedido, act.cliente].filter(Boolean).join(' · ');
+    const descBase = (encabezado ? '[' + encabezado + '] ' : '') + act.titulo + (act.descripcion ? ' — ' + act.descripcion : '');
+
     tiposAct.forEach((tipo) => {
       const detalleRiesgo = act.riesgos[tipo] || '';
       const otrosPermisos = tiposAct.filter((t) => t !== tipo).map((t) => TIPO_META[t].nombre);
