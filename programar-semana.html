@@ -128,6 +128,13 @@
           <option value="diario">Un permiso por día seleccionado</option>
         </select>
       </div>
+      <div class="campo">
+        <label>Permisos de alto riesgo</label>
+        <select id="modoPermisos">
+          <option value="porTipo">Uno consolidado por tipo (1 Caliente, 1 Izaje…)</option>
+          <option value="porActividad">Uno separado por cada actividad</option>
+        </select>
+      </div>
       <div class="campo"><label>Desde — Fecha</label><input type="date" id="cfgDesdeFecha"></div>
       <div class="campo"><label>Desde — Hora</label><input type="time" id="cfgDesdeHora" value="07:00"></div>
       <div class="campo"><label>Hasta — Fecha</label><input type="date" id="cfgHastaFecha"></div>
@@ -548,7 +555,9 @@ function construirPermisosDesdeActividades() {
     });
   }
 
-  // 2) UN SOLO permiso consolidado por cada tipo de alto riesgo presente en el PDF
+  // 2) Permisos de alto riesgo: consolidados por tipo (1 Caliente, 1 Izaje…) o separados por actividad
+  const modoPerm = ($('modoPermisos') && $('modoPermisos').value) || 'porTipo';
+  if (modoPerm === 'porTipo') {
   PERMISOS_SOLO.forEach((tipo) => {
     const actsDelTipo = actividadesBase.filter((act) => !!act.riesgos[tipo]);
     if (!actsDelTipo.length) return;
@@ -617,6 +626,41 @@ function construirPermisosDesdeActividades() {
       });
     });
   });
+  } else {
+    actividadesBase.forEach((act) => {
+      const tiposAct = PERMISOS_SOLO.filter((k) => !!act.riesgos[k]);
+      const enc = [act.pedido, act.cliente].filter(Boolean).join(' · ');
+      const descBase = (enc ? '[' + enc + '] ' : '') + act.titulo + (act.descripcion ? ' — ' + act.descripcion : '');
+      tiposAct.forEach((tipo) => {
+        const detalleRiesgo = act.riesgos[tipo] || '';
+        const otrosPermisos = tiposAct.filter((t) => t !== tipo).map((t) => TIPO_META[t].nombre);
+        if (act.loto && tipo !== 'electrico') otrosPermisos.push('Bloqueo y etiquetado (LOTO)');
+        let herramientas = detalleRiesgo;
+        if (tipo === 'caliente' && act.corte) herramientas = [detalleRiesgo, act.corte].filter(Boolean).join(', ');
+        const obsPartes = [];
+        if (semanaMeta.texto) obsPartes.push('Programación semanal: ' + semanaMeta.texto);
+        if (act.personal) obsPartes.push('Personal notificado: ' + act.personal);
+        if (act.loto && (tipo === 'electrico' || tipo === 'caliente')) obsPartes.push('LOTO: ' + act.loto);
+        if (act.gases && (tipo === 'caliente' || tipo === 'confinados')) obsPartes.push('Gases/químicos: ' + act.gases);
+        if (act.observaciones) obsPartes.push(act.observaciones);
+        let alturaAprox = '';
+        if (tipo === 'alturas') {
+          const mAlt = /altura aprox\.?:\s*([^\n·]+)/i.exec(detalleRiesgo);
+          if (mAlt) alturaAprox = mAlt[1].trim();
+        }
+        rangos.forEach((rg) => {
+          lista.push({
+            id: nextId++, activo: true, tipo, actividad: act.titulo, descripcion: descBase,
+            sitio: act.lugar || 'Planta INDIMON', herramientas,
+            desdeFecha: rg.desde, desdeHora: desdeH, hastaFecha: rg.hasta, hastaHora: hastaH,
+            responsable: respDef, observaciones: obsPartes.join(' · '),
+            permAdicional: otrosPermisos.length ? 'Si' : 'No', cualPermiso: otrosPermisos.join(', '),
+            alturaAprox, estadoEnvio: null, codigoGenerado: '', errorEnvio: ''
+          });
+        });
+      });
+    });
+  }
 
   permisosPlan = lista;
   renderPermisos();
@@ -913,6 +957,9 @@ $('modoVigencia').addEventListener('change', () => {
   const diario = $('modoVigencia').value === 'diario';
   $('boxDias').classList.toggle('hidden', !diario);
   if (diario) poblarDiasSemana($('cfgDesdeFecha').value, $('cfgHastaFecha').value);
+  if (actividadesBase.length) construirPermisosDesdeActividades();
+});
+$('modoPermisos').addEventListener('change', () => {
   if (actividadesBase.length) construirPermisosDesdeActividades();
 });
 $('cfgDesdeFecha').addEventListener('change', () => {
